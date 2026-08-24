@@ -78,15 +78,15 @@ modbus_controller:
     address: 1        # inverter_1 Modbus address
     modbus_id: mb
     update_interval: 10s
-    command_throttle: 50ms
+    #command_throttle: 50ms
 
   - id: inv_hold
     address: 1
     modbus_id: mb
     update_interval: ${holdingrefresh}
     #offline_skip_updates: 20
-    command_throttle: 50ms
-    max_cmd_retries: 3
+    #command_throttle: 50ms
+    #max_cmd_retries: 3
 
 button:
   - platform: template
@@ -1663,6 +1663,7 @@ sensor:
   - platform: modbus_controller
     modbus_controller_id: inv_read
     name: "Generator Energy (Total)"
+    force_new_range: true
     id: Egen_all
     register_type: read
     address: 125
@@ -1676,7 +1677,6 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
-    force_new_range: true
     name: "EPS Voltage L1N"
     id: EPSVoltL1N
     register_type: read
