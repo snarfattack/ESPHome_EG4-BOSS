@@ -1404,7 +1404,7 @@ sensor:
     accuracy_decimals: 3
     value_type: U_WORD
     filters: 
-      - multiply: 0.0001
+      - multiply: 0.001
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -1441,7 +1441,7 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     filters: 
-      - multiply: 0.1
+      - multiply: 0.01
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -1454,7 +1454,7 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     filters: 
-      - multiply: 0.1
+      - multiply: 0.01
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
