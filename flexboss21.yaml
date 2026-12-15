@@ -1,7 +1,10 @@
 substitutions:
   name: "flexboss21"
   friendly_name: "FlexBOSS21"
-  holdingrefresh: 4h
+  holdingrefresh: 1min  # settings change outside HA too (Predbat, EG4 portal); two Modbus requests per read
+  regulatoryRegistersInternal: "true"  # set false in the device config to expose regulatory controls
+  inverter_time_max_drift: "60"  # seconds; auto-sync the inverter clock when it is off by more than this
+  rmw_settle: 2s  # wait after forcing a holding-register read before a read-modify-write
   
 esphome:
   name: "${name}"
@@ -89,6 +92,192 @@ modbus_controller:
     #offline_skip_updates: 20
     #max_cmd_retries: 3
 
+globals:
+  - id: inverter_time_last_sync
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+script:
+  # Writes HA's local time into the inverter clock (holding registers 12-14). The inverter runs
+  # its schedules (AC charge, forced discharge, PV priority windows) on this clock, so a DST change
+  # or drift shifts every window that Predbat or the portal sets. Called by the "Sync Inverter Time"
+  # button and automatically from the Inverter Time sensor when the drift exceeds the limit.
+  - id: sync_inverter_time
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: 'return id(homeassistant_time).now().is_valid();'
+          then:
+            # One FC 0x10 write of registers 12-14 so the clock is set as a single update.
+            # Register layout (high byte / low byte): 12 = month / year-2000,
+            # 13 = hour / day, 14 = second / minute.
+            - modbus_client.write_multiple_registers:
+                modbus_id: mb
+                address: 1
+                start_address: 12
+                values: !lambda |-
+                  ESPTime n = id(homeassistant_time).now();
+                  ESP_LOGI("inverter_time", "Setting inverter clock to %04d-%02d-%02d %02d:%02d:%02d",
+                           n.year, n.month, n.day_of_month, n.hour, n.minute, n.second);
+                  return std::vector<uint16_t>{
+                    (uint16_t) ((n.month << 8) | ((n.year - 2000) & 0xFF)),
+                    (uint16_t) ((n.hour << 8) | n.day_of_month),
+                    (uint16_t) ((n.second << 8) | n.minute)};
+                on_response:
+                  - logger.log: "Inverter clock write acknowledged"
+                on_error:
+                  - logger.log:
+                      level: WARN
+                      format: "Inverter clock write rejected by the inverter"
+                on_not_sent:
+                  - logger.log:
+                      level: WARN
+                      format: "Inverter clock write not sent (bus busy or duplicate)"
+            - lambda: 'id(inverter_time_last_sync) = millis();'
+            - delay: 5s
+            - component.update: inv_hold
+          else:
+            - logger.log:
+                level: WARN
+                format: "sync_inverter_time: HA time not synced yet, skipped"
+
+  # Read-modify-write for holding register "FuncEn1_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_FuncEn1_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(FuncEn1_RawValue).has_state();'
+          then:
+            - number.set:
+                id: FuncEn1_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(FuncEn1_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_FuncEn1_RawValue: register not read yet, write skipped"
+  # Read-modify-write for holding register "FuncEn_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_FuncEn_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(FuncEn_RawValue).has_state();'
+          then:
+            - number.set:
+                id: FuncEn_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(FuncEn_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_FuncEn_RawValue: register not read yet, write skipped"
+  # Read-modify-write for holding register "SetComposedPhase". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_SetComposedPhase
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(SetComposedPhase).has_state();'
+          then:
+            - number.set:
+                id: SetComposedPhase
+                value: !lambda 'return (float) ((((uint16_t) id(SetComposedPhase).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_SetComposedPhase: register not read yet, write skipped"
+  # Read-modify-write for holding register "stSysEnable_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_stSysEnable_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(stSysEnable_RawValue).has_state();'
+          then:
+            - number.set:
+                id: stSysEnable_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(stSysEnable_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_stSysEnable_RawValue: register not read yet, write skipped"
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  # Read-modify-write for holding register "register0_raw". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_register0_raw
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(register0_raw).has_state();'
+          then:
+            - number.set:
+                id: register0_raw
+                value: !lambda 'return (float) ((((uint16_t) id(register0_raw).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_register0_raw: register not read yet, write skipped"
+  # Read-modify-write for holding register "uFuncEn2_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_uFuncEn2_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(uFuncEn2_RawValue).has_state();'
+          then:
+            - number.set:
+                id: uFuncEn2_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(uFuncEn2_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_uFuncEn2_RawValue: register not read yet, write skipped"
+
 button:
   - platform: template
     name: "Read Hold Registers"
@@ -96,6 +285,37 @@ button:
     on_press:
       then:
         - component.update: inv_hold 
+
+  - platform: template
+    name: "Sync Inverter Time"
+    icon: "mdi:clock-check-outline"
+    entity_category: config
+    on_press:
+      - script.execute: sync_inverter_time
+
+  - platform: template
+    name: "Read Registers"
+    icon: "mdi:refresh"
+    on_press:
+      then:
+        - component.update: inv_read
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "AFCI Alarm Clear"
+    icon: "mdi:alarm"
+    on_press:
+      # Register 179 bit 2 (AFCIAlarmClr, 1 = clear). Pulse it: set, give the inverter time
+      # to act, then clear it so later writes to register 179 don't keep re-sending "clear".
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0004
+          clear_bits: 0
+      - delay: 10s
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0004
 
 binary_sensor:
   - platform: template
@@ -220,6 +440,19 @@ binary_sensor:
     bitmask: 0x80
     
 sensor:
+  # Inverter clock minus HA time, in seconds. Near 0 normally; about +/-3600 right after a DST
+  # change until auto-sync corrects it. Published from the Inverter Time read.
+  - platform: template
+    name: "Inverter Clock Drift"
+    id: InverterClockDrift
+    icon: "mdi:clock-alert-outline"
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2859,6 +3092,10 @@ text_sensor:
     reuse_previous_range: true
     name: "Inverter Time"
     id: inverter_time
+    device_class: timestamp
+    # Internal: a changing timestamp is logged in HA's Activity on every read. HA gets
+    # "Inverter Clock Drift" instead (has a unit, so it stays out of Activity).
+    internal: true
     register_type: holding
     address: 12
     response_size: 6
@@ -2881,9 +3118,30 @@ text_sensor:
       int minutes = std::stoi(hex_minutes_str, nullptr, 16);
       int seconds = std::stoi(hex_seconds_str, nullptr, 16);
 
-      // The inverter clock is local wall time with no zone. Publishing it as a timestamp with
-      // the ESP's offset came out as +00:00, which HA then shifted by 6 hours. Show it as-is.
-      return str_sprintf("20%02d-%02d-%02d %02d:%02d:%02d", year, month, day, hours, minutes, seconds);
+      // The inverter clock is local wall time with no zone. Interpret it in the ESP's time zone
+      // (synced from HA via homeassistant_time), convert to an absolute time, and publish it in
+      // UTC so HA's timestamp device class shows the correct moment in any time zone.
+      ESPTime now = id(homeassistant_time).now();
+      if (!now.is_valid()) return {};  // no time sync yet: skip rather than publish a wrong zone
+      ESPTime t = now;
+      t.year = 2000 + year;
+      t.month = month;
+      t.day_of_month = day;
+      t.hour = hours;
+      t.minute = minutes;
+      t.second = seconds;
+      t.recalc_timestamp_local();
+
+      // Auto-sync: correct a DST change or clock drift, at most once every 10 minutes.
+      int32_t drift = (int32_t) (t.timestamp - now.timestamp);
+      id(InverterClockDrift).publish_state(drift);
+      if (id(inverter_time_auto_sync).state && abs(drift) > ${inverter_time_max_drift} &&
+          (id(inverter_time_last_sync) == 0 || millis() - id(inverter_time_last_sync) > 600000)) {
+        ESP_LOGW("inverter_time", "Inverter clock off by %d s, syncing from HA", (int) drift);
+        id(sync_inverter_time).execute();
+      }
+
+      return ESPTime::from_epoch_utc(t.timestamp).strftime("%Y-%m-%dT%H:%M:%S+00:00");
 
   - platform: template
     name: "Grid Detected Phases"
@@ -2945,12 +3203,10 @@ select:
       - "SpecLoad"
       - "AC Couple Power"
     set_action: 
-      - number.set:
-          id: FuncEn1_RawValue
-          value: !lambda |-
-            int idx = id(FuncEn1_L2NCTReuse).index_of(x).value_or(0);
-            int current = (int)id(FuncEn1_RawValue).state;
-            return (float)((current & ~0x0300) | (idx << 8));
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: !lambda 'return id(FuncEn1_L2NCTReuse).index_of(x).value_or(0) << 8;'
+          clear_bits: 0x0300
 
   - platform: template
     name: "CT Sample Ratio"
@@ -2962,17 +3218,10 @@ select:
       - "1/4000"
       - "1/6000"
     set_action:
-      - number.set:
-          id: FuncEn1_RawValue
-          value: !lambda |-
-            uint16_t val = (uint16_t)id(FuncEn1_RawValue).state;
-            val &= ~((1 << 5) | (1 << 6) | (1 << 12) | (1 << 13));
-            int index =id(FuncEn1_CTSampleRatio).index_of(x).value_or(0);
-            if (index & 0x01) val |= (1 << 5);
-            if (index & 0x02) val |= (1 << 6);
-            if (index & 0x04) val |= (1 << 12);
-            if (index & 0x08) val |= (1 << 13); 
-            return (float)val;
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: !lambda 'int i = id(FuncEn1_CTSampleRatio).index_of(x).value_or(0); return ((i & 1) << 5) | ((i & 2) << 5) | ((i & 4) << 10) | ((i & 8) << 10);'
+          clear_bits: 0x3060
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -2998,12 +3247,10 @@ select:
       - "Phase T (W)"
     set_action:
       then:
-      - number.set:
-          id: SetComposedPhase
-          value: !lambda |-
-            int idx = id(SetComposedPhase_offGridComposedPhase).index_of(x).value_or(0);
-            int current = (int)id(SetComposedPhase).state;
-            return (float)((current & ~0xFF) | idx);
+      - script.execute:
+          id: rmw_SetComposedPhase
+          set_bits: !lambda 'return id(SetComposedPhase_offGridComposedPhase).index_of(x).value_or(0) & 0xFF;'
+          clear_bits: 0x00FF
 
   - platform: template
     name: "AC Charge Based On"
@@ -3013,12 +3260,10 @@ select:
       - "SOC/Volt"
       - "Time and SOC/Volt"
     set_action: 
-      - number.set:
-          id: stSysEnable_RawValue
-          value: !lambda |-
-            int idx = id(stSysEnable_ACChargeType).index_of(x).value_or(0);
-            int current = (int)id(stSysEnable_RawValue).state;
-            return (float)((current & ~0x000E) | ((idx & 0x07) << 1));
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: !lambda 'return (id(stSysEnable_ACChargeType).index_of(x).value_or(0) & 0x07) << 1;'
+          clear_bits: 0x000E
 
   #Flexboss does not seem to use this control bit for this.
   - platform: template
@@ -3030,12 +3275,11 @@ select:
       - "SOC"
       - "Volt & SOC"
     set_action: 
-      - number.set:
-          id: stSysEnable_RawValue
-          value: !lambda |-
-            int idx = id(stSysEnable_DischgCtrlType).index_of(x).value_or(0);
-            int current = (int)id(stSysEnable_RawValue).state;
-            return (float)((current & ~0x0300) | (idx << 4));
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          # Bits 4-5 (DischgCtrlType). The previous version cleared 0x0300 (bits 8-9) by mistake.
+          set_bits: !lambda 'return (id(stSysEnable_DischgCtrlType).index_of(x).value_or(0) & 0x03) << 4;'
+          clear_bits: 0x0030
 
   #Don't see that anything is using this
   - platform: template
@@ -3046,12 +3290,10 @@ select:
       - "Volt"
       - "SOC"
     set_action: 
-      - number.set:
-          id: stSysEnable_RawValue
-          value: !lambda |-
-            int idx = id(stSysEnable_OnGridEODType).index_of(x).value_or(0);
-            int current = (int)id(stSysEnable_RawValue).state;
-            return (uint16_t)((current & ~(1 << 6)) | (idx << 6));
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: !lambda 'return (id(stSysEnable_OnGridEODType).index_of(x).value_or(0) & 0x01) << 6;'
+          clear_bits: 0x0040
 
   #FlexBoss doesn't have support for Generator... Maybe used on others
   - platform: template
@@ -3069,12 +3311,10 @@ select:
       - "Batt Volt"
       - "SOC"
     set_action: 
-      - number.set:
-          id: stSysEnable_RawValue
-          value: !lambda |-
-            int idx = id(stSysEnable_GenChargeType).index_of(x).value_or(0);
-            int current = (int)id(stSysEnable_RawValue).state;
-            return (uint16_t)((current & ~(1 << 7)) | (idx << 7));
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: !lambda 'return (id(stSysEnable_GenChargeType).index_of(x).value_or(0) & 0x01) << 7;'
+          clear_bits: 0x0080
 
   #not sure if this is even used in the FlexBoss
   - platform: modbus_controller
@@ -3103,6 +3343,84 @@ select:
       "APL (90-208V 20ms)": 0
       "UPS (170-280V 10ms)": 1
       "GEN (90-280V 20ms)": 2
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "Battery Type"
+    id: BatteryType
+    options:
+      - "No Battery"
+      - "Lead Acid"
+      - "Lithium"
+    set_action:
+      - script.execute:
+          id: rmw_register0_raw
+          set_bits: !lambda 'return (id(BatteryType).index_of(x).value_or(0) & 0x03) << 8;'
+          clear_bits: 0x0300
+
+  - platform: template
+    name: "Battery Lithium Brand Comms"
+    id: LithiumBrand
+    options:
+      - "0: EG4"
+      - "1: EG4 Advanced"
+      - "2: "
+      - "5: "
+      - "6: "
+      - "8: "
+      - "11: "
+      - "14: "
+      - "18: "
+      - "19: "
+      - "20: "
+      - "21: "
+      - "22: BRIGGS"
+      - "28: "
+      - "30: Lithium no Comms: 15 cells in series"
+      - "31: Lithium no Comms: 16 cells in series"
+    set_action:
+      - script.execute:
+          id: rmw_register0_raw
+          set_bits: !lambda 'return (atoi(x.c_str()) & 0x1F) << 10;'
+          clear_bits: 0x7C00
+
+  - platform: template
+    name: "Battery Charge Control"
+    id: uFuncEn2_ubBatChgcontrol
+    options: 
+      - "SOC"
+      - "Volt"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubBatChgcontrol).index_of(x).value_or(0) & 0x01) << 9;'
+          clear_bits: 0x0200
+
+  - platform: template
+    name: "Battery discharge Control"
+    id: uFuncEn2_ubBatDischgcontrol
+    options: 
+      - "SOC"
+      - "Volt"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubBatDischgcontrol).index_of(x).value_or(0) & 0x01) << 10;'
+          clear_bits: 0x0400
+
+  #FlexBoss doesn't have this port
+  - platform: template
+    name: "Smart Load Enable"
+    id: uFuncEn2_ubSmartLoadEn
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    options: 
+      - "Generator"
+      - "Smart Load"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubSmartLoadEn).index_of(x).value_or(0) & 0x01) << 13;'
+          clear_bits: 0x2000
 
 number:
   #this option is useless to read and change... for documentation only
@@ -4342,7 +4660,120 @@ number:
 
 
 # This is here to ensure that the LED for 'Cloud' isn't half-lit
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "Register0"
+    id: register0_raw
+    internal: true  # raw register; use the decoded entities
+    reuse_previous_range: true  # join the package's holding request block
+    address: 0
+    register_type: holding
+    value_type: U_WORD
+    on_value: 
+      then:
+        - lambda: |-
+            int val = ((int)x >> 8) & 0x03;
+            auto option = id(BatteryType).at(val);
+            if (option.has_value()) { id(BatteryType).publish_state(option.value()); }
+        - lambda: |-
+            // 1. Extract the 5 bits starting at bit 10
+            int val = ((int)x >> 10) & 0x1F;
+            
+            // 2. Create the search prefix (e.g., "22:")
+            std::string prefix = std::to_string(val) + ":";
+            
+            // 3. Use a reference (&) to the options to avoid the "deleted function" copy error
+            auto &options = id(LithiumBrand).traits.get_options();
+            
+            for (const auto &opt : options) {
+                // Convert the option to a std::string to use .find()
+                std::string s_opt = opt; 
+                if (s_opt.find(prefix) == 0) {
+                    id(LithiumBrand).publish_state(s_opt);
+                    return;
+                }
+            }
+            ESP_LOGW("modbus_select", "No option found starting with: %s", prefix.c_str());
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "reg1"
+    id: reg1
+    internal: true  # raw register; use the decoded entities
+    reuse_previous_range: true  # join the package's holding request block
+    address: 1
+    register_type: holding
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "uFuncEn2"
+    id: uFuncEn2_RawValue
+    reuse_previous_range: true  # join the package's holding request block
+    address: 179
+    register_type: holding
+    internal: true
+    value_type: U_WORD
+    on_value:
+      - switch.template.publish:
+          id: uFuncEn2_ACCTDirection
+          state: !lambda 'return (bool)((int)x & (1 << 0));'   
+      - switch.template.publish:
+          id: uFuncEn2_PVCTDirection
+          state: !lambda 'return (bool)((int)x & (1 << 1));'   
+      - switch.template.publish:
+          id: uFuncEn2_PVSellFirst
+          state: !lambda 'return (bool)((int)x & (1 << 3));'   
+      - switch.template.publish:
+          id: uFuncEn2_VoltWattEv
+          state: !lambda 'return (bool)((int)x & (1 << 4));'   
+      - switch.template.publish:
+          id: uFuncEn2_TriptimeUnit
+          state: !lambda 'return (bool)((int)x & (1 << 5));'   
+      - switch.template.publish:
+          id: uFuncEn2_ActPowerCMDEn
+          state: !lambda 'return (bool)((int)x & (1 << 6));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubGridPeakShaving
+          state: !lambda 'return (bool)((int)x & (1 << 7));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubGenPeakShaving
+          state: !lambda 'return (bool)((int)x & (1 << 8));'   
+      - lambda: |-
+          int val = ((int)x >> 9) & 0x01;
+          auto option = id(uFuncEn2_ubBatChgcontrol).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubBatChgcontrol).publish_state(option.value()); }
+      - lambda: |-
+          int val = ((int)x >> 10) & 0x01;
+          auto option = id(uFuncEn2_ubBatDischgcontrol).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubBatDischgcontrol).publish_state(option.value()); }          
+      - switch.template.publish:
+          id: uFuncEn2_ubACcoupling
+          state: !lambda 'return (bool)((int)x & (1 << 11));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubPVArcEn
+          state: !lambda 'return (bool)((int)x & (1 << 12));'   
+      - lambda: |-
+          int val = ((int)x >> 13) & 0x01;
+          auto option = id(uFuncEn2_ubSmartLoadEn).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubSmartLoadEn).publish_state(option.value()); }
+      - switch.template.publish:
+          id: uFuncEn2_ubRSDDisable
+          state: !lambda 'return (bool)((int)x & (1 << 14));'   
+      - switch.template.publish:
+          id: uFuncEn2_OnGridAlwaysOn
+          state: !lambda 'return (bool)((int)x & (1 << 15));'   
 switch:
+  - platform: template
+    name: "Auto Sync Inverter Time"
+    id: inverter_time_auto_sync
+    icon: "mdi:clock-check-outline"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
   #This is the "cloud" LED, instead of indicating it's connected to EG4, indicate it's connected to HA
   - platform: gpio
     name: "HA API LED"
@@ -4380,324 +4811,228 @@ switch:
     name: "EPS Power Backup"
     id: FuncEn_EPSEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 0);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0001
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 0);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0001
 
   - platform: template
     name: "Overfrequency Load Reduction Enable"
     id: FuncEn_OVFLoadDerateEn
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 1);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 1);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
 
   - platform: template
     name: "DRMS Enable"
     id: FuncEn_DRMSEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 2);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0004
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 2);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0004
 
   - platform: template
     name: "Low Voltage Ride-through Enable"
     id: FuncEn_LVRTEn
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 3);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0008
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 3);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0008
 
   - platform: template
     name: "Anti Islanding Enable"
     id: FuncEn_AntiIslandEn
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 4);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 4);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
 
   - platform: template
     name: "Ground Neutral Detection Enable"
     id: FuncEn_NeutralDetectEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 5);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0020
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 5);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0020
 
   - platform: template
     name: "On Grid Power Soft Start Enable"
     id: FuncEn_GridOnPowerSSEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 6);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0040
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 6);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0040
 
   - platform: template
     name: "AC Charge Mode Enable"
     id: FuncEn_ACChargeEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 7);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0080
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 7);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0080
 
   - platform: template
     name: "EPS Seamless Switching"
     id: FuncEn_SWSeamlesslyEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 8);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0100
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 8);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0100
 
   - platform: template
     name: "Power On - Standby Off"
     id: FuncEn_SetToStandby
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 9);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0200
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 9);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0200
 
   - platform: template
     name: "Forced Discharge Mode Enable"
     id: FuncEn_ForcedDischgEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 10);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0400
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 10);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0400
 
   - platform: template
     name: "Forced Charge Enable"
     id: FuncEn_ForcedChgEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 11);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0800
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 11);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0800
 
   - platform: template
     name: "ISO Enable"
     id: FuncEn_ISOEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 12);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x1000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 12);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x1000
 
   - platform: template
     name: "GFCI Enable"
     id: FuncEn_GFCIEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 13);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x2000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 13);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x2000
 
   - platform: template
     name: "DCI Enable"
     id: FuncEn_DCIEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 14);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x4000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 14);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x4000
 
   - platform: template
     name: "Grid Sell Back Enable (Changing Resets Max Power)"
     id: FuncEn_FeedInGridEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state | (1 << 15);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x8000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn_RawValue
-                value: !lambda 'return (int)id(FuncEn_RawValue).state & ~(1 << 15);'
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x8000
 
   #This is an 18kPV parameter?
   - platform: modbus_controller
@@ -4714,41 +5049,29 @@ switch:
     name: "EPS No Batteries (Likely requires Battery Type set to none First)"
     id: FuncEn1_ubPVGridOffEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 0);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0001
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 0);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0001
 
   - platform: template
     name: "Grid Sell Fast Zero Export"
     id: FuncEn1_ubFastZeroExport
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 1);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 1);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
 
   #This is a setting on the old EG4 settings page, this allows the inverter to use the Grid port as a generator port.
   #Appears to be use-able in concert with the Dry Ports/buzzer, but it's too cold right now to see if those work.
@@ -4756,61 +5079,43 @@ switch:
     name: "Micro Grid Enable"
     id: FuncEn1_ubMicroGridEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 2);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0004
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 2);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0004
 
   - platform: template
     name: "Battery Shared"
     id: FuncEn1_ubBatShared
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 3);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0008
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 3);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0008
 
   - platform: template
     name: "Battery Charge Last"
     id: FuncEn1_ubChgLastEn
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 4);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 4);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
 
   #Tried flipping this, did not feel the relays on the FB click. Will come back to explore this further when it's not so frigid outside
   - platform: template
@@ -4818,21 +5123,15 @@ switch:
     id: FuncEn1_ubBuzzerEn
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 7);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0080
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 7);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0080
 
   #This option is there... does stuff, but is unused by the EG4 platform
   - platform: template
@@ -4840,21 +5139,15 @@ switch:
     id: FuncEn1_ubTakeLoadTogether
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 10);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0400
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 10);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0400
 
   #no clue what this may be for.
   - platform: template
@@ -4862,21 +5155,15 @@ switch:
     id: FuncEn1_ubConsistentCheckMask
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 11);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x0800
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 11);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x0800
 
   #no clue what this may be for
   - platform: template
@@ -4884,21 +5171,15 @@ switch:
     id: FuncEn1_ubAbsoluteZeroExport
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 14);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x4000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 14);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x4000
 
   #no clue what his may be for
   - platform: template
@@ -4906,21 +5187,15 @@ switch:
     id: FuncEn1_EcoModeEn
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state | (1 << 15);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0x8000
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
-          then:
-            - number.set:
-                id: FuncEn1_RawValue
-                value: !lambda 'return (int)id(FuncEn1_RawValue).state & ~(1 << 15);'
+      - script.execute:
+          id: rmw_FuncEn1_RawValue
+          set_bits: 0
+          clear_bits: 0x8000
 
   #Not sure this is exposed by EG4... in modbus documentation.
   - platform: modbus_controller
@@ -4938,21 +5213,15 @@ switch:
     id: stSysEnable_HalfHourACChrStartEn
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(stSysEnable_RawValue).has_state();'
-          then:
-            - number.set:
-                id: stSysEnable_RawValue
-                value: !lambda 'return (int)id(stSysEnable_RawValue).state | (1 << 0);'
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: 0x0001
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(stSysEnable_RawValue).has_state();'
-          then:
-            - number.set:
-                id: stSysEnable_RawValue
-                value: !lambda 'return (int)id(stSysEnable_RawValue).state & ~(1 << 0);'
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: 0
+          clear_bits: 0x0001
   
   #Not sure where this is used, but doesn't appear to work on a flexboss
   - platform: template
@@ -4960,21 +5229,199 @@ switch:
     id: stSysEnable_SeparateZeroExportEn
     internal: true
     turn_on_action:
-      - if:
-          condition:
-            lambda: 'return id(stSysEnable_RawValue).has_state();'
-          then:
-            - number.set:
-                id: stSysEnable_RawValue
-                value: !lambda 'return (int)id(stSysEnable_RawValue).state | (1 << 8);'
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: 0x0100
+          clear_bits: 0
     turn_off_action:
-      - if:
-          condition:
-            lambda: 'return id(stSysEnable_RawValue).has_state();'
-          then:
-            - number.set:
-                id: stSysEnable_RawValue
-                value: !lambda 'return (int)id(stSysEnable_RawValue).state & ~(1 << 8);'
+      - script.execute:
+          id: rmw_stSysEnable_RawValue
+          set_bits: 0
+          clear_bits: 0x0100
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "AC CT Direction Reverse"
+    id: uFuncEn2_ACCTDirection
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0001
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0001
+
+  #Not a setting exposed by the FlexBoss as the CTs are built into it.
+  - platform: template
+    name: "PV CT Direction Reverse"
+    id: uFuncEn2_PVCTDirection
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
+
+  - platform: template
+    name: "Forced Discharge Mode Export PV Only"
+    id: uFuncEn2_PVSellFirst
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0008
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0008
+
+  #This is a regulatory control
+  - platform: template
+    name: "Volt Watt Enabled"
+    id: uFuncEn2_VoltWattEv
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
+
+  #Not sure what this value is I don't see it exposed by EG4.
+  - platform: template
+    name: "Triptime Unit"
+    id: uFuncEn2_TriptimeUnit
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0020
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0020
+
+  #I believe this is a regulatory switch
+  - platform: template
+    name: "Act Power CMD Enable"
+    id: uFuncEn2_ActPowerCMDEn
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0040
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0040
+
+  - platform: template
+    name: "Grid Peak Shaving Mode"
+    id: uFuncEn2_ubGridPeakShaving
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0080
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0080
+
+  #Generator mode is not enabled on the FlexBoss
+  - platform: template
+    name: "Generator Peak Shaving Mode"
+    id: uFuncEn2_ubGenPeakShaving
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0100
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0100
+
+  #I don't think this is for the FlexBoss
+  - platform: template
+    name: "AC Coupling"
+    id: uFuncEn2_ubACcoupling
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0800
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0800
+
+  - platform: template
+    name: "PV Arc"
+    id: uFuncEn2_ubPVArcEn
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x1000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x1000
+
+  - platform: template
+    name: "RSD"
+    id: uFuncEn2_ubRSDDisable
+    inverted: True
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x4000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x4000
+
+  #Not able to find where this setting may be in EG4
+  - platform: template
+    name: "On Grid Always On"
+    id: uFuncEn2_OnGridAlwaysOn
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x8000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x8000
 
 
 
