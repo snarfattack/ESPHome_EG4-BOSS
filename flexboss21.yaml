@@ -38,7 +38,7 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_key
+    encryption:  # reuses the api encryption key (ESPHome 2026.9+)
 
 time: # this will push the time from HA to ESPHome, so we can properly parse and display the inverter time from the holding registers
   - platform: homeassistant
@@ -72,20 +72,21 @@ modbus:
   flow_control_pin:
     number: GPIO32   # DE + /RE tied together
     inverted: true
+  # command_throttle on modbus_controller was removed in ESPHome 2026.8.
+  # If the inverter needs a pause between requests, set it here instead:
+  #turnaround_time: 50ms
 
 modbus_controller:
   - id: inv_read
     address: 1        # inverter_1 Modbus address
     modbus_id: mb
     update_interval: 10s
-    #command_throttle: 50ms
 
   - id: inv_hold
     address: 1
     modbus_id: mb
     update_interval: ${holdingrefresh}
     #offline_skip_updates: 20
-    #command_throttle: 50ms
     #max_cmd_retries: 3
 
 button:
@@ -113,90 +114,115 @@ binary_sensor:
             };
 
   - platform: template
+    name: "Grid Connected Status"
+    id: GridConnected
+    device_class: connectivity
+    # Grid is present when the grid-side voltage and frequency are both in a plausible range.
+    # Registers 12 (VacR) and 15 (Fac) are read every 10s.
+    lambda: |-
+      float v = id(VacR).state;
+      float f = id(Fac).state;
+      if (std::isnan(v) || std::isnan(f)) { return {}; }
+      return v > 100.0f && f > 45.0f && f < 65.0f;
+
+  - platform: template
     name: "AC Couple Enabled"
     id: ACCoupleEnabled
+    entity_category: diagnostic
     #Published from Sensor, register 77
 
   - platform: template
     name: "Smart Load On"
     id: SmartLoadEnOn
+    entity_category: diagnostic
     #Published from Sensor, register 77
     
+  # AFCI flag bits from register 144. Bit meanings are unconfirmed on this firmware (EG4 does not show
+  # AFCI alarms), so these are raw diagnostic bits, not problem sensors.
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc Alarm CH1"
     id: AFCIFlag_ArcAlarmCH1
-    register_type: read
-    address: 144
-    bitmask: 0x00
-    device_class: problem
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "AFCI Arc Alarm CH2"
-    id: AFCIFlag_ArcAlarmCH2
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x01
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
-    name: "AFCI Arc Alarm CH3"
-    id: AFCIFlag_ArcAlarmCH3
+    reuse_previous_range: true
+    name: "AFCI Arc Alarm CH2"
+    id: AFCIFlag_ArcAlarmCH2
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x02
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
-    name: "AFCI Arc Alarm CH4"
-    id: AFCIFlag_ArcAlarmCH4
-    register_type: read
-    address: 144
-    bitmask: 0x03
-    device_class: problem
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "AFCI Self Test Result CH1"
-    id: AFCIFlag_SelfTestResultCH1
+    reuse_previous_range: true
+    name: "AFCI Arc Alarm CH3"
+    id: AFCIFlag_ArcAlarmCH3
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x04
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AFCI Arc Alarm CH4"
+    id: AFCIFlag_ArcAlarmCH4
+    entity_category: diagnostic
+    register_type: read
+    address: 144
+    bitmask: 0x08
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AFCI Self Test Result CH1"
+    id: AFCIFlag_SelfTestResultCH1
+    entity_category: diagnostic
+    register_type: read
+    address: 144
+    bitmask: 0x10
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Self Test Result CH2"
     id: AFCIFlag_SelfTestResultCH2
+    entity_category: diagnostic
     register_type: read
     address: 144
-    bitmask: 0x05
-    device_class: problem
+    bitmask: 0x20
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Self Test Result CH3"
     id: AFCIFlag_SelfTestResultCH3
+    entity_category: diagnostic
     register_type: read
     address: 144
-    bitmask: 0x06
-    device_class: problem
+    bitmask: 0x40
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Self Test Result CH4"
     id: AFCIFlag_SelfTestResultCH4
+    entity_category: diagnostic
     register_type: read
     address: 144
-    bitmask: 0x07
-    device_class: problem
+    bitmask: 0x80
     
 sensor:
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV1 Voltage"
     id: Vpv1
     register_type: read
@@ -210,6 +236,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV2 Voltage"
     id: Vpv2
     register_type: read
@@ -223,6 +250,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV3 Voltage"
     id: Vpv3
     register_type: read
@@ -236,6 +264,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Voltage"
     id: Vbat
     register_type: read
@@ -250,6 +279,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery State of Charge"
     id: SOC
     register_type: read
@@ -263,6 +293,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery State of Health"
     id: SOH
     register_type: read
@@ -276,6 +307,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Internal Fault"
     id: FaultInternal
     register_type: read
@@ -285,6 +317,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV1 Power"
     id: Ppv1
     register_type: read
@@ -298,6 +331,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV2 Power"
     id: Ppv2
     register_type: read
@@ -311,6 +345,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV3 Power"
     id: Ppv3
     register_type: read
@@ -335,6 +370,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Charge Power"
     id: Pcharge
     register_type: read
@@ -348,6 +384,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Discharge Power"
     id: Pdischarge
     register_type: read
@@ -373,6 +410,7 @@ sensor:
     # this is Phase R or Split Phase grid voltage
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Voltage"
     id: VacR
     register_type: read
@@ -388,7 +426,9 @@ sensor:
     # this is Phase S grid voltage
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Voltage - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: VacS
     register_type: read
     #register_count: 4
@@ -403,7 +443,9 @@ sensor:
     # this is Phase T grid voltage
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Voltage - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: VacT
     register_type: read
     #register_count: 4
@@ -417,6 +459,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Frequency"
     id: Fac
     register_type: read
@@ -430,6 +473,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power On Grid"
     id: Pinv
     register_type: read
@@ -440,6 +484,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Charging Rectified Power"
     id: Prec
     register_type: read
@@ -450,6 +495,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Current RMS"
     id: IinvRMS
     register_type: read
@@ -462,11 +508,11 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Power Factor"
     id: PF
     register_type: read
     address: 19
-    unit_of_measurement: "%"
     device_class: power_factor
     value_type: S_WORD
     filters: 
@@ -474,6 +520,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Voltage Off Grid (EPS)"
     id: VepsR
     register_type: read
@@ -487,7 +534,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Voltage Off Grid (EPS) - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: VepsS
     register_type: read
     address: 21
@@ -500,7 +549,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Voltage Off Grid (EPS) - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: VepsT
     register_type: read
     address: 22
@@ -513,6 +564,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Frequency Off Grid (EPS)"
     id: Feps
     register_type: read
@@ -526,6 +578,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power Off Grid (EPS)"
     id: Peps
     register_type: read
@@ -539,6 +592,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Apparent Power Off Grid (EPS)"
     id: Seps
     register_type: read
@@ -549,6 +603,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Power"
     id: Ptogrid
     register_type: read
@@ -562,6 +617,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Power"
     id: Ptouser
     register_type: read
@@ -586,6 +642,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV1 Energy (Today)"
     id: Epv1_day
     register_type: read
@@ -603,6 +660,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV2 Energy (Today)"
     id: Epv2_day
     register_type: read
@@ -620,6 +678,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV3 Energy (Today)"
     id: Epv3_day
     register_type: read
@@ -648,6 +707,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Energy (Today)"
     id: Einv_day
     register_type: read
@@ -662,6 +722,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Charging Rectified Energy (Today)"
     id: Erec_day
     register_type: read
@@ -676,6 +737,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Charge Energy (Today)"
     id: Echg_day
     register_type: read
@@ -690,6 +752,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Discharge Energy (Today)"
     id: Edischg_day
     register_type: read
@@ -704,6 +767,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Energy Off Grid (EPS) (Today)"
     id: Eeps_day
     register_type: read
@@ -721,6 +785,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Energy (Today)"
     id: Etogrid_day
     register_type: read
@@ -735,6 +800,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Energy (Today)"
     id: Etouser_day
     register_type: read
@@ -749,6 +815,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Bus 1 Voltage"
     id: Vbus1
     register_type: read
@@ -762,6 +829,7 @@ sensor:
             
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Bus 2 Voltage"
     id: Vbus2
     register_type: read
@@ -775,6 +843,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV1 Energy (Total)"
     id: Epv1_all
     register_type: read
@@ -792,6 +861,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV2 Energy (Total)"
     id: Epv2_all
     register_type: read
@@ -809,6 +879,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "PV3 Energy (Total)"
     id: Epv3_all
     register_type: read
@@ -837,6 +908,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Energy (Total)"
     id: Einv_all
     register_type: read
@@ -851,6 +923,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Charging Rectified Energy (Total)"
     id: Erec_all
     register_type: read
@@ -865,6 +938,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Charge Energy (Total)"
     id: Echg_all
     register_type: read
@@ -879,6 +953,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Discharge Energy (Total)"
     id: Edischg_all
     register_type: read
@@ -893,6 +968,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Energy Off Grid (EPS) (Total)"
     id: Eeps_all
     register_type: read
@@ -910,6 +986,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Energy (Total)"
     id: Etogrid_all
     register_type: read
@@ -924,6 +1001,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Energy (Total)"
     id: Etouser_all
     register_type: read
@@ -938,6 +1016,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature Internal Ring"
     id: Tinner
     register_type: read
@@ -949,6 +1028,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature Radiator 1"
     id: Tradiator1
     register_type: read
@@ -960,6 +1040,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature Radiator 2"
     id: Tradiator2
     register_type: read
@@ -971,10 +1052,10 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature Battery"
     id: Tbat
     register_type: read
-    register_count: 2  #read register 68 as well to improve performance reading registers, but ignore it as we don't know what it is.
     address: 67
     device_class: temperature
     unit_of_measurement: "°C"
@@ -983,6 +1064,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Runtime"
     id: RunningTime
     register_type: read
@@ -995,6 +1077,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     id: ATS_raw
     register_type: read
     address: 71
@@ -1040,6 +1123,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     id: ATL_raw
     register_type: read
     address: 72
@@ -1070,6 +1154,7 @@ sensor:
   
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Auto Test Default Time"
     id: uwAutoTestDefaultTime
     register_type: read
@@ -1081,6 +1166,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     id: ATV_raw
     register_type: read
     address: 74
@@ -1111,10 +1197,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Auto Test Trip Time"
     id: uwAutoTestTripTime
     register_type: read
-    register_count: 2  #read next register as well to improve performance reading registers, but ignore it as we don't know what it is.
     address: 75
     accuracy_decimals: 0
     value_type: U_WORD
@@ -1123,9 +1209,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     id: ACInputTypeFlags2
     register_type: read
-    register_count: 3  #read next register as well to improve performance reading registers, but ignore it as we don't know what it is.
     address: 77
     internal: true
     on_value:
@@ -1141,9 +1227,9 @@ sensor:
           }
           // Extract Bit 1: AC Couple Inverter Flow
           if ((val >> 1) & 1) {
-            id(ACCoupleInverterFlow).publish_state("No Flow");
-          } else {
             id(ACCoupleInverterFlow).publish_state("Show Flow");
+          } else {
+            id(ACCoupleInverterFlow).publish_state("No Flow");
           }
           // Extract Bit 2: AC Couple Enable
           if ((val >> 2) & 1) {
@@ -1153,9 +1239,9 @@ sensor:
           }
           // Extract Bit 3: Smart Load Flow
           if ((val >> 3) & 1) {
-            id(SmartLoadFlow).publish_state("No Flow");
-          } else {
             id(SmartLoadFlow).publish_state("Show Flow");
+          } else {
+            id(SmartLoadFlow).publish_state("No Flow");
           }
           // Extract Bit 4: Smart Load Enabled and On
           if ((val >> 4) & 1) {
@@ -1165,27 +1251,28 @@ sensor:
           }
           // Extract Bit 5: EPS Load Power Show
           if ((val >> 5) & 1) {
-            id(EpsLoadPowerShow).publish_state("No Power Display");
-          } else {
             id(EpsLoadPowerShow).publish_state("Power Display");
+          } else {
+            id(EpsLoadPowerShow).publish_state("No Power Display");
           }
           // Extract Bit 6: Grid Load Power Show
           if ((val >> 6) & 1) {
-            id(GridLoadPowerShow).publish_state("No Power Display");
-          } else {
             id(GridLoadPowerShow).publish_state("Power Display");
+          } else {
+            id(GridLoadPowerShow).publish_state("No Power Display");
           }
           // Extract Bit 7: Total Load Power Show
           if ((val >> 7) & 1) {
-            id(PLoadPowerShow).publish_state("No Power Display");
-          } else {
             id(PLoadPowerShow).publish_state("Power Display");
+          } else {
+            id(PLoadPowerShow).publish_state("No Power Display");
           }
 
 
 # TODO. There are two values stored here, Will take some trial and error due to lack of documentation
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Type and Brand"
     id: batTypeandBrand
     register_type: read
@@ -1198,6 +1285,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Max Charge Current"
     id: MaxChgCurr
     register_type: read
@@ -1210,6 +1298,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Max Discharge Current"
     id: MaxDischgCurr
     register_type: read
@@ -1222,6 +1311,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Recommended Charging Voltage"
     id: ChargeVoltRef
     register_type: read
@@ -1235,6 +1325,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Recommended Discharge Cut-off Voltage"
     id: DischgCutVolt
     register_type: read
@@ -1248,6 +1339,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 0"
     id: BatStatus0_BMS
     register_type: read
@@ -1257,6 +1349,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 1"
     id: BatStatus1_BMS
     register_type: read
@@ -1266,6 +1359,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 2"
     id: BatStatus2_BMS
     register_type: read
@@ -1275,6 +1369,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 3"
     id: BatStatus3_BMS
     register_type: read
@@ -1284,6 +1379,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 4"
     id: BatStatus4_BMS
     register_type: read
@@ -1293,6 +1389,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 5"
     id: BatStatus5_BMS
     register_type: read
@@ -1302,6 +1399,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 6"
     id: BatStatus6_BMS
     register_type: read
@@ -1311,6 +1409,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 7"
     id: BatStatus7_BMS
     register_type: read
@@ -1320,6 +1419,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 8"
     id: BatStatus8_BMS
     register_type: read
@@ -1329,6 +1429,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information 9"
     id: BatStatus9_BMS
     register_type: read
@@ -1338,6 +1439,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Status Information Summary"
     id: BatStatus_INV
     register_type: read
@@ -1347,6 +1449,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Batteries in Parallel"
     id: BatParallelNum
     register_type: read
@@ -1356,6 +1459,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Capacity"
     id: BatCapacity
     register_type: read
@@ -1365,6 +1469,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Current"
     id: BatCurrent_BMS
     register_type: read
@@ -1377,6 +1482,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Fault Code"
     id: FaultCode_BMS
     register_type: read
@@ -1386,6 +1492,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Warning Code"
     id: WarningCode_BMS
     register_type: read
@@ -1395,6 +1502,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Voltage Cell Max"
     id: MaxCellVolt_BMS
     register_type: read
@@ -1408,6 +1516,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Voltage Cell Min"
     id: MinCellVolt_BMS
     register_type: read
@@ -1432,6 +1541,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature BMS Cell Max"
     id: MaxCellTemp_BMS
     register_type: read
@@ -1441,10 +1551,11 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     filters: 
-      - multiply: 0.01
+      - multiply: 0.1  # 0.1 °C per unit (raw 260 = 26.0 °C, matches EG4 portal)
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature BMS Cell Min"
     id: MinCellTemp_BMS
     register_type: read
@@ -1454,10 +1565,11 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     filters: 
-      - multiply: 0.01
+      - multiply: 0.1  # 0.1 °C per unit (raw 260 = 26.0 °C, matches EG4 portal)
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Battery Cycle Count"
     id: CycleCnt_BMS
     register_type: read
@@ -1467,6 +1579,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Battery Voltage Sample"
     id: BatVoltSample_INV
     register_type: read
@@ -1480,6 +1593,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature T1"
     id: T1
     register_type: read
@@ -1493,6 +1607,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature T2"
     id: T2
     register_type: read
@@ -1506,6 +1621,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature T3"
     id: T3
     register_type: read
@@ -1519,6 +1635,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature T4"
     id: T4
     register_type: read
@@ -1532,6 +1649,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature T5"
     id: T5
     register_type: read
@@ -1545,6 +1663,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     id: InverterParellelFlags
     register_type: read
     address: 113
@@ -1586,6 +1705,7 @@ sensor:
   #Does not appear to be used on the Flexboss
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Power On Grid (12K)"
     id: Ploadongrid12k
     register_type: read
@@ -1597,6 +1717,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Half BUS Voltage"
     id: VBusP
     register_type: read
@@ -1611,8 +1732,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Voltage"
     id: GenVolt
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 121
     unit_of_measurement: "V"
@@ -1625,8 +1748,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Frequency"
     id: GenFreq
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 122
     unit_of_measurement: "Hz"
@@ -1638,8 +1763,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Power"
     id: GenPower
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 123
     unit_of_measurement: "W"
@@ -1648,8 +1775,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Energy (Day)"
     id: Egen_day
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 124
     unit_of_measurement: "kWh"
@@ -1662,9 +1791,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: false  # start of request block 125-249
     name: "Generator Energy (Total)"
-    force_new_range: true
     id: Egen_all
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 125
     unit_of_measurement: "kWh"
@@ -1677,6 +1807,7 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Voltage L1N"
     id: EPSVoltL1N
     register_type: read
@@ -1690,6 +1821,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Voltage L2N"
     id: EPSVoltL2N
     register_type: read
@@ -1703,6 +1835,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L1N"
     id: Peps_L1N
     register_type: read
@@ -1713,6 +1846,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L2N"
     id: Peps_L2N
     register_type: read
@@ -1723,6 +1857,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Apparent Power L1N"
     id: Seps_L1N
     register_type: read
@@ -1733,6 +1868,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Apparent Power L2N"
     id: Seps_L2N
     register_type: read
@@ -1743,6 +1879,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L1N (Day)"
     id: EepsL1N_day
     register_type: read
@@ -1757,6 +1894,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L2N (Day)"
     id: EepsL2N_day
     register_type: read
@@ -1771,6 +1909,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L1N (Total)"
     id: EepsL1N_all
     register_type: read
@@ -1785,6 +1924,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "EPS Power L2N (Total)"
     id: EepsL2N_all
     register_type: read
@@ -1799,6 +1939,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Reactive Power"
     id: Qinv
     register_type: read
@@ -1809,8 +1950,10 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI current CH1"
     id: AFCI_CurrCH1
+    entity_category: diagnostic
     register_type: read
     address: 140
     unit_of_measurement: mA
@@ -1819,8 +1962,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI current CH2"
     id: AFCI_CurrCH2
+    entity_category: diagnostic
     register_type: read
     address: 141
     unit_of_measurement: mA
@@ -1829,8 +1974,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI current CH3"
     id: AFCI_CurrCH3
+    entity_category: diagnostic
     register_type: read
     address: 142
     unit_of_measurement: mA
@@ -1839,8 +1986,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI current CH4"
     id: AFCI_CurrCH4
+    entity_category: diagnostic
     register_type: read
     address: 143
     unit_of_measurement: mA
@@ -1850,8 +1999,10 @@ sensor:
   #Adding this for some debugging and monitoring of the raw values... some of the AFCI values are not making sense.
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Flags"
     id: AFCIFlags
+    entity_category: diagnostic
     register_type: read
     address: 144
     accuracy_decimals: 0
@@ -1859,8 +2010,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc CH1"
     id: AFCI_ArcCH1
+    entity_category: diagnostic
     register_type: read
     address: 145
     accuracy_decimals: 0
@@ -1868,8 +2021,10 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc CH2"
     id: AFCI_ArcCH2
+    entity_category: diagnostic
     register_type: read
     address: 146
     accuracy_decimals: 0
@@ -1877,8 +2032,10 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc CH3"
     id: AFCI_ArcCH3
+    entity_category: diagnostic
     register_type: read
     address: 147
     accuracy_decimals: 0
@@ -1886,8 +2043,10 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc CH4"
     id: AFCI_ArcCH4
+    entity_category: diagnostic
     register_type: read
     address: 148
     accuracy_decimals: 0
@@ -1895,8 +2054,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc Max CH1"
     id: AFCI_MaxArcCH1
+    entity_category: diagnostic
     register_type: read
     address: 149
     accuracy_decimals: 0
@@ -1904,8 +2065,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc Max CH2"
     id: AFCI_MaxArcCH2
+    entity_category: diagnostic
     register_type: read
     address: 150
     accuracy_decimals: 0
@@ -1913,8 +2076,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc Max CH3"
     id: AFCI_MaxArcCH3
+    entity_category: diagnostic
     register_type: read
     address: 151
     accuracy_decimals: 0
@@ -1922,8 +2087,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AFCI Arc Max CH4"
     id: AFCI_MaxArcCH4
+    entity_category: diagnostic
     register_type: read
     address: 152
     accuracy_decimals: 0
@@ -1931,8 +2098,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Couple Power"
     id: ACCouplePower
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 153
     unit_of_measurement: "W"
@@ -1943,6 +2112,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Power On Grid"
     id: Ploadongrid
     register_type: read
@@ -1960,13 +2130,19 @@ sensor:
     unit_of_measurement: "W"
     device_class: power
     state_class: measurement
-    update_interval: never
+    update_interval: 10s  # matches the inv_read poll
     lambda: |-
-      if (std::isnan(id(Ploadongrid).state) || std::isnan(id(Peps).state)) { return NAN; }
-      return id(Ploadongrid).state + id(Peps).state;
+      // Energy balance, the same way the LuxPower integration derives home consumption.
+      // Registers 170 (on-grid load) + 24 (EPS) came out as 0 on the FlexBOSS, so they are not used.
+      // Load = grid import - grid export + inverter output - AC charging (rectifier) power
+      if (std::isnan(id(Ptouser).state) || std::isnan(id(Ptogrid).state) ||
+          std::isnan(id(Pinv).state) || std::isnan(id(Prec).state)) { return NAN; }
+      float load = id(Ptouser).state - id(Ptogrid).state + id(Pinv).state - id(Prec).state;
+      return load < 0 ? 0 : load;
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Energy On Grid (Today)"
     id: Eload_day
     register_type: read
@@ -1988,13 +2164,17 @@ sensor:
     unit_of_measurement: "kWh"
     device_class: energy
     state_class: total_increasing
-    update_interval: never
+    update_interval: 10s
     lambda: |-
-      if (std::isnan(id(Eload_day).state) || std::isnan(id(Eeps_day).state)) { return NAN; }
-      return id(Eload_day).state + id(Eeps_day).state;
+      // Same energy balance as Load Power, using today's counters.
+      if (std::isnan(id(Etouser_day).state) || std::isnan(id(Etogrid_day).state) ||
+          std::isnan(id(Einv_day).state) || std::isnan(id(Erec_day).state)) { return NAN; }
+      float e = id(Etouser_day).state - id(Etogrid_day).state + id(Einv_day).state - id(Erec_day).state;
+      return e < 0 ? 0 : e;
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Load Energy On Grid (Total)"
     id: Eload_all
     register_type: read
@@ -2013,16 +2193,20 @@ sensor:
   - platform: template  
     name: "Load Energy (Total)"
     id: LoadEnergy_all
-    unit_of_measurement: "KWh"
+    unit_of_measurement: "kWh"
     device_class: energy
     state_class: total_increasing
-    update_interval: never
+    update_interval: 60s
     lambda: |-
-      if (std::isnan(id(Eload_all).state) || std::isnan(id(Eeps_all).state)) { return NAN; }
-      return id(Eload_all).state + id(Eeps_all).state;
+      // Same energy balance as Load Power, using lifetime counters.
+      if (std::isnan(id(Etouser_all).state) || std::isnan(id(Etogrid_all).state) ||
+          std::isnan(id(Einv_all).state) || std::isnan(id(Erec_all).state)) { return NAN; }
+      float e = id(Etouser_all).state - id(Etogrid_all).state + id(Einv_all).state - id(Erec_all).state;
+      return e < 0 ? 0 : e;
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Switch State"
     id: SwitchState
     register_type: read
@@ -2032,7 +2216,9 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power On Grid - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PinvGridS
     register_type: read
     address: 180
@@ -2042,7 +2228,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power On Grid - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PinvGridT
     register_type: read
     address: 181
@@ -2052,7 +2240,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Charging Rectified Power - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PinvChgS
     register_type: read
     address: 182
@@ -2062,7 +2252,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "AC Charging Rectified Power - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PinvChgT
     register_type: read
     address: 183
@@ -2072,7 +2264,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Power - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PtoGridS
     register_type: read
     address: 184
@@ -2082,7 +2276,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Power - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PtoGridT
     register_type: read
     address: 185
@@ -2092,7 +2288,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Power - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PtoUserS
     register_type: read
     address: 186
@@ -2102,7 +2300,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Power - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PtoUserT
     register_type: read
     address: 187
@@ -2112,7 +2312,9 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Current RMS - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: IinvRMSS
     register_type: read
     address: 190
@@ -2124,7 +2326,9 @@ sensor:
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Current RMS - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: IinvRMST
     register_type: read
     address: 191
@@ -2136,11 +2340,12 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Power Factor - S"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PF_S
     register_type: read
     address: 192
-    unit_of_measurement: "%"
     device_class: power_factor
     value_type: S_WORD
     filters: 
@@ -2148,11 +2353,12 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Power Factor - T"
+    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
     id: PF_T
     register_type: read
     address: 205
-    unit_of_measurement: "%"
     device_class: power_factor
     value_type: S_WORD
     filters: 
@@ -2160,6 +2366,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Voltage L1N"
     id: VgridL1N
     register_type: read
@@ -2173,6 +2380,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Voltage L2N"
     id: VgridL2N
     register_type: read
@@ -2186,8 +2394,10 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Voltage L1N"
     id: VgenL1N
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 195
     unit_of_measurement: "V"
@@ -2199,8 +2409,10 @@ sensor:
        
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Generator Voltage L2N"
     id: VgenL2N
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 196
     unit_of_measurement: "V"
@@ -2212,6 +2424,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power L1N"
     id: PinvL1N
     register_type: read
@@ -2222,6 +2435,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Inverter Power L2N"
     id: PinvL2N
     register_type: read
@@ -2232,6 +2446,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Rectified Power L1N"
     id: PrecL1N
     register_type: read
@@ -2242,6 +2457,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Rectified Power L2N"
     id: PrecL2N
     register_type: read
@@ -2252,6 +2468,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Power L1N"
     id: PtogridL1N
     register_type: read
@@ -2262,6 +2479,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Export Power L2N"
     id: PtogridL2N
     register_type: read
@@ -2272,6 +2490,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Power L1N"
     id: PtoUserL1N
     register_type: read
@@ -2282,6 +2501,7 @@ sensor:
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Grid Import Power L2N"
     id: PtoUserL2N
     register_type: read
@@ -2292,6 +2512,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Remaining Charge Time"
     id: RemainingChargeTime
     register_type: read
@@ -2303,6 +2524,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature INDC"
     id: Tindc
     register_type: read
@@ -2314,6 +2536,7 @@ sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature DCDCL"
     id: Tdcdcl
     register_type: read
@@ -2325,6 +2548,7 @@ sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Temperature DCDCH"
     id: Tdcdch
     register_type: read
@@ -2352,8 +2576,26 @@ sensor:
               
     
 text_sensor:
+  # Raw working-mode code (register 0) as plain text, e.g. "12", for cards that match the numeric
+  # LuxPower status as a string (sunsynk-power-flow-card status dot with inverter model: lux).
+  # A numeric sensor would reach HA as "12.0" and not match. "Working Mode" below is the readable version.
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Working Mode Code"
+    id: WorkingModeCode
+    register_type: read
+    address: 0
+    response_size: 2
+    raw_encode: NONE
+    entity_category: diagnostic
+    lambda: |-
+      uint16_t v = ((uint16_t)data[item->offset] << 8) | data[item->offset + 1];
+      return to_string(v);
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Working Mode"
     id: state
     register_type: read
@@ -2402,11 +2644,12 @@ text_sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Fault Code"
     id: FaultCode
     register_type: read
     address: 60
-    register_count: 2
+    response_size: 4
     entity_category: diagnostic
     icon: mdi:alert    
     lambda: |-
@@ -2420,12 +2663,13 @@ text_sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Warning Code"
     id: WarningCode
     icon: mdi:alert
     register_type: read
     address: 62
-    register_count: 2
+    response_size: 4
     entity_category: diagnostic
     lambda: |-
       char result[20];
@@ -2444,11 +2688,13 @@ text_sensor:
   - platform: template
     name: "AC Couple Inverter Flow"
     id: ACCoupleInverterFlow
+    entity_category: diagnostic  # reported via GridBOSS
     #Published from Sensor, register 77
     
   - platform: template
     name: "Smart Load Flow"
     id: SmartLoadFlow
+    entity_category: diagnostic  # reported via GridBOSS
     #Published from Sensor, register 77
 
   - platform: template
@@ -2468,6 +2714,7 @@ text_sensor:
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Battery Communication Type"
     id: batComType
     register_type: read
@@ -2485,6 +2732,7 @@ text_sensor:
 #TODO there are more sensors here to process based on the luxpower modbus documentation
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "BMS Firmware Update State"
     id: BMSFWUpdateState
     register_type: read
@@ -2514,10 +2762,10 @@ text_sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
+    reuse_previous_range: true
     name: "Serial Number"
     address: 115 
     register_type: read
-    register_count: 5
     response_size: 10
     raw_encode: NONE 
     lambda: |-
@@ -2541,10 +2789,10 @@ text_sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Serial Number - Holding"
     address: 2
     register_type: holding
-    register_count: 5
     response_size: 10
     raw_encode: NONE 
     lambda: |-
@@ -2566,10 +2814,10 @@ text_sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Firmware"
     address: 7
     register_type: holding
-    register_count: 5
     response_size: 8
     raw_encode: NONE 
     lambda: |-
@@ -2608,12 +2856,11 @@ text_sensor:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Inverter Time"
     id: inverter_time
-    device_class: timestamp
     register_type: holding
     address: 12
-    register_count: 3
     response_size: 6
     entity_category: diagnostic
     raw_encode: HEXBYTES
@@ -2634,19 +2881,9 @@ text_sensor:
       int minutes = std::stoi(hex_minutes_str, nullptr, 16);
       int seconds = std::stoi(hex_seconds_str, nullptr, 16);
 
-      // Get current local timezone offset
-      time_t rawtime;
-      ::time(&rawtime);
-      struct tm * timeinfo = ::localtime(&rawtime);
-      char tz_buffer[10];
-      strftime(tz_buffer, sizeof(tz_buffer), "%z", timeinfo); // Returns e.g., "-0600"
-      std::string tz_offset(tz_buffer);
-      if (tz_offset.length() == 5) {
-          tz_offset.insert(3, ":"); // Converts "-0600" to "-06:00"
-      } else {
-          tz_offset = "Z"; // Fallback to UTC if timezone unavailable
-      }
-      return str_sprintf("20%02d-%02d-%02dT%02d:%02d:%02d%s", year, month, day, hours, minutes, seconds, tz_offset.c_str());
+      // The inverter clock is local wall time with no zone. Publishing it as a timestamp with
+      // the ESP's offset came out as +00:00, which HA then shifted by 6 hours. Show it as-is.
+      return str_sprintf("20%02d-%02d-%02d %02d:%02d:%02d", year, month, day, hours, minutes, seconds);
 
   - platform: template
     name: "Grid Detected Phases"
@@ -2656,6 +2893,7 @@ select:
   # this option map does not appear correct as it's defaulted to a value of 1. 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Language"
     id: inv_language
     address: 16
@@ -2668,6 +2906,7 @@ select:
   #this option map does not appear correct.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Device Type"
     id: DTC_DeviceType
     address: 19
@@ -2681,6 +2920,7 @@ select:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "PV Input Model"
     id: pvInputModel
     address: 20
@@ -2736,6 +2976,7 @@ select:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Set System Type"
     id: SetSystemType
     address: 112
@@ -2816,7 +3057,14 @@ select:
   - platform: template
     name: "Gen Charge Type"
     id: stSysEnable_GenChargeType
-    internal: true
+    # Register 120 bit 7 (GenChargeType, 0 = Volt, 1 = SOC per the LuxPower map).
+    # ASSUMPTION: unused on the FlexBOSS. It has no GEN port, and the EG4 portal has no
+    # generator Volt/SOC selector. The Micro-Grid section instead follows the main
+    # "Batt Charge Control" setting (register 179 bit 9): with SOC selected, the generator
+    # Charge Start/End Volt fields are greyed out. This bit reads 0 (Volt) while the portal
+    # behaves as SOC, and it did not change when the GridBOSS "Generator SOC/Vbat Enable"
+    # was toggled. Kept as a diagnostic only until a FlexBOSS use for it is found.
+    entity_category: diagnostic
     options: 
       - "Batt Volt"
       - "SOC"
@@ -2831,6 +3079,7 @@ select:
   #not sure if this is even used in the FlexBoss
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Output Priority Config"
     id: OutputPrioConfig
     address: 145
@@ -2844,6 +3093,7 @@ select:
   #not sure if this is even used in the FlexBoss
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Line Mode"
     id: LineMode
     address: 146
@@ -2858,6 +3108,7 @@ number:
   #this option is useless to read and change... for documentation only
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "MODBUS Address"
     id: ComAddr
     address: 15
@@ -2869,6 +3120,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "FuncEnRawValue"
     id: FuncEn_RawValue
     register_type: holding
@@ -2926,6 +3178,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "PV Input Start Volt"
     id: StartPVVolt
     address: 22
@@ -2944,6 +3197,7 @@ number:
   #not sure what this is for...
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Charging Power Percentage"
     id: ChargePowerPercentCMD
     address: 64
@@ -2956,6 +3210,7 @@ number:
   #not sure what this is for...
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Discharging Power Percentage"
     id: DischgPowerPercentCMD
     address: 65
@@ -2967,6 +3222,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode Power Rate"
     id: ACChgPowerCMD
     address: 66
@@ -2981,6 +3237,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode SOC Stop"
     id: ACChgSOCLimit
     address: 67
@@ -2993,6 +3250,7 @@ number:
   # --- AC Charge Times ---
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgStart1Raw
     address: 68
     register_type: holding
@@ -3004,6 +3262,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgEnd1Raw
     address: 69
     register_type: holding
@@ -3015,6 +3274,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgStart2Raw
     address: 70
     register_type: holding
@@ -3026,6 +3286,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgEnd2Raw
     address: 71
     register_type: holding
@@ -3037,6 +3298,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgStart3Raw
     address: 72
     register_type: holding
@@ -3048,6 +3310,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ACChgEnd3Raw
     address: 73
     register_type: holding
@@ -3059,6 +3322,7 @@ number:
     
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "PV Priority Charge Mode Power Rate"
     id: ChgFirstPowerCMD
     address: 74
@@ -3073,6 +3337,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "PV Priority Charge Mode SOC Limit"
     id: ChgFirstSOCLimit
     address: 75
@@ -3085,6 +3350,7 @@ number:
   # --- PV Charge Times ---
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgStart1Raw
     address: 76
     register_type: holding
@@ -3096,6 +3362,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgEnd1Raw
     address: 77
     register_type: holding
@@ -3107,6 +3374,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgStart2Raw
     address: 78
     register_type: holding
@@ -3118,6 +3386,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgEnd2Raw
     address: 79
     register_type: holding
@@ -3129,6 +3398,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgStart3Raw
     address: 80
     register_type: holding
@@ -3140,6 +3410,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: PVChgEnd3Raw
     address: 81
     register_type: holding
@@ -3151,6 +3422,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Forced Discharge Mode Power Rate"
     id: ForcedDischgPowerCMD
     address: 82
@@ -3165,6 +3437,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Forced Discharge Mode SOC Limit"
     id: ForcedDischgSOCLimit
     address: 83
@@ -3177,6 +3450,7 @@ number:
   # --- Forced Discharge Times ---
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgStart1Raw
     address: 84
     register_type: holding
@@ -3188,6 +3462,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgEnd1Raw
     address: 85
     register_type: holding
@@ -3199,6 +3474,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgStart2Raw
     address: 86
     register_type: holding
@@ -3210,6 +3486,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgEnd2Raw
     address: 87
     register_type: holding
@@ -3221,6 +3498,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgStart3Raw
     address: 88
     register_type: holding
@@ -3232,6 +3510,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     id: ForcedDischgEnd3Raw
     address: 89
     register_type: holding
@@ -3243,6 +3522,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Voltage Absorb"
     id: LAChargeVoltRef
     address: 99
@@ -3257,6 +3537,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Discharge Volt Cutoff Off Grid"
     id: CutVoltForDischg
     address: 100
@@ -3271,6 +3552,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Charge Current Limit"
     id: ChargeCurr
     address: 101
@@ -3283,6 +3565,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Discharge Current Limit"
     id: DischgCurr
     address: 102
@@ -3295,6 +3578,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Grid Sell Back Max Power"
     id: MaxBackFlow
     address: 103
@@ -3310,6 +3594,7 @@ number:
   #this is an 18kPV parameter?
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "DischgChgSWCMD"
     id: DischgChgSWCMD
     address: 104
@@ -3319,6 +3604,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Discharge SOC Cutoff On Grid"
     id: EOD
     address: 105
@@ -3331,6 +3617,7 @@ number:
   #these appear unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "TemprLowerLimitDischg"
     id: TemprLowerLimitDischg
     register_type: holding
@@ -3346,6 +3633,7 @@ number:
   #these appear unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "TemprUpperLimitDischg"
     id: TemprUpperLimitDischg
     register_type: holding
@@ -3361,6 +3649,7 @@ number:
   #these appear unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "TemprLowerLimitChg"
     id: TemprLowerLimitChg
     register_type: holding
@@ -3376,6 +3665,7 @@ number:
   #these appear unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "TemprUpperLimitChg"
     id: TemprUpperLimitChg
     register_type: holding
@@ -3390,6 +3680,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "FuncEn1RawValue"
     id: FuncEn1_RawValue
     register_type: holding
@@ -3438,6 +3729,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "SetComposedPhase"
     id: SetComposedPhase
     register_type: holding
@@ -3456,6 +3748,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Start Discharge When Grid Import Power Above"
     id: PtoUserStartdischg
     address: 116
@@ -3468,6 +3761,7 @@ number:
   #Don't see this exposed by EG4. seems to be set to 65486W
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Start Charging When Grid Import Power Below"
     id: PtoUserStartchg
     address: 117
@@ -3480,6 +3774,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Ongrid Voltage Discharge Derate"
     id: VbatStartDerating
     address: 118
@@ -3494,6 +3789,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "CT Power Offset"
     id: wCT_PowerOffset
     address: 119
@@ -3507,6 +3803,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "stSysEnable_RawValue"
     id: stSysEnable_RawValue
     register_type: holding
@@ -3540,16 +3837,17 @@ number:
   #Not sure what this does or how it's used.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Maintenance Count"
     id: MaintenanceCount
     address: 122
     register_type: holding
-    skip_updates: 0
     internal: true
     value_type: U_WORD
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: false  # start of request block 125-249
     name: "Battery Discharge SOC Cutoff Off Grid"
     id: SOCLowLimitForEPSDischg
     address: 125
@@ -3562,6 +3860,7 @@ number:
   # this value is changing... not sure what it does.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Special Load Compensate Max"
     id: SpecLoadCompensate
     address: 137
@@ -3574,77 +3873,77 @@ number:
   #Duplicate, appears unused compared to the other one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "ChargePowerPercentCMD"
     id: ChargePowerPercentCMD2
     address: 138
     register_type: holding
     internal: true
-    skip_updates: 0
     value_type: U_WORD
 
   #Duplicate, appears unused compared to the other one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "DischgPowerPercentCMD"
     id: DischgPowerPercentCMD2
     address: 139
     register_type: holding
     internal: true
-    skip_updates: 0
     value_type: U_WORD
   
   #Duplicate, appears unused compared to the other one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "ACChgPowerCMD"
     id: ACChgPowerCMD2
     address: 140
     register_type: holding
     internal: true
-    skip_updates: 0
     value_type: U_WORD
   
   #Duplicate, appears unused compared to the other one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "ChgFirstPowerCMD"
     id: ChgFirstPowerCMD2
     address: 141
     register_type: holding
     internal: true
-    skip_updates: 0
     value_type: U_WORD
   
   #Duplicate, appears unused compared to the other one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "ForcedDischgPowerCMD"
     id: ForcedDischgPowerCMD2
     address: 142
     register_type: holding
     internal: true
-    skip_updates: 0
     value_type: U_WORD
   
   #Not sure what this is used for
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "ActivePowerPercentCMD"
     id: ActivePowerPercentCMD
     address: 143
     register_type: holding
-    skip_updates: 0
     value_type: U_WORD
   
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Voltage Float Charge"
     id: FloatChargeVolt
     address: 144
     register_type: holding
     unit_of_measurement: "V"
     device_class: voltage
-    skip_updates: 0
     value_type: U_WORD 
     min_value: 50.0
     max_value: 56.0           
@@ -3654,6 +3953,7 @@ number:
     
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Capacity"
     id: OLBatCapacity
     register_type: holding
@@ -3665,6 +3965,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Voltage Nominal"
     id: BatteryNominalVoltage
     address: 148
@@ -3681,6 +3982,7 @@ number:
   #don't think this is valid/used
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Voltage Equalization"
     id: BatteryEqualizationVoltage
     address: 149
@@ -3697,6 +3999,7 @@ number:
   #don't think this is valid/used
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Balancing Interval"
     id: EqualizationInterval
     register_type: holding
@@ -3710,6 +4013,7 @@ number:
   #don't think this is valid/used
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Open Loop Balancing Duration"
     id: EqualizationTime
     register_type: holding
@@ -3720,17 +4024,9 @@ number:
     device_class: duration
     internal: true
 
-  #Intentionally skipping 152-157 as these are duplicates of prior registers and not used
   - platform: modbus_controller
     modbus_controller_id: inv_hold
-    internal: true
-    id: skip152
-    register_type: holding
-    address: 152
-    response_size: 12
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode Volt Start"
     id: ACChgStartVolt
     address: 158
@@ -3746,6 +4042,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode Volt Stop"
     id: ACChgEndVolt
     address: 159
@@ -3761,6 +4058,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode SOC Start"
     id: ACChgStartSOC
     address: 160
@@ -3773,6 +4071,7 @@ number:
   #already defined in address 67...  This is unused  
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Mode SOC Stop"
     id: ACChgEndSOC
     address: 161
@@ -3786,6 +4085,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowVoltage"
     id: BatLowVoltage
     address: 162
@@ -3803,6 +4103,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowBackVoltage"
     id: BatLowBackVoltage
     address: 163
@@ -3820,6 +4121,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowSOC"
     id: BatLowSOC
     address: 164
@@ -3833,6 +4135,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowBackSOC"
     id: BatLowBackSOC
     address: 165
@@ -3846,6 +4149,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowtoUtilityVoltage"
     id: BatLowtoUtilityVoltage
     address: 166
@@ -3863,6 +4167,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "BatLowtoUtilitySOC"
     id: BatLowtoUtilitySOC
     address: 167
@@ -3876,6 +4181,7 @@ number:
   #this appears to be unused
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AC Charge Current from AC"
     id: ACChargeBatCurrent
     address: 168
@@ -3889,6 +4195,7 @@ number:
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Battery Discharge Volt Cutoff On-Grid"
     id: OngridEODVoltage
     address: 169
@@ -3902,17 +4209,9 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
   
-  #Intentionally skipping 170-175 as they are battery SOC calibration curves. Not exposed by EG4.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
-    internal: true
-    id: skip170
-    register_type: holding
-    address: 170
-    response_size: 12
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Grid Import Max Power"
     id: MaxGridInputPower
     address: 176
@@ -3923,9 +4222,10 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
-  #not used in the flexboss as it has no Gen port. Assuming based on other controls this is actually in kW, not W like the modbus doc says.
+  # EG4 portal "Gen Rated Power(kW)" (Micro-Grid section, 12 kW). Raw value is 0.1 kW, not W as the modbus doc says.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Generator Input Rated Power"
     id: GenRatePower
     address: 177
@@ -3935,11 +4235,106 @@ number:
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
-    internal: true
+
+  # Generator charge settings (EG4 portal: Micro-Grid section). Registers per the LuxPower holding map.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Start Volt"
+    id: GenChgStartVolt
+    address: 194
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 38.4
+    max_value: 52.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge End Volt"
+    id: GenChgEndVolt
+    address: 195
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 48.0
+    max_value: 59.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Start SOC"
+    id: GenChgStartSOC
+    address: 196
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 90
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge End SOC"
+    id: GenChgEndSOC
+    address: 197
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 20
+    max_value: 100
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Current Limit"
+    id: GenChgCurr
+    address: 198
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "A"
+    device_class: current
+    min_value: 0
+    max_value: 400
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Cool-Down Time"
+    id: GenCoolDownTime
+    address: 237
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "min"
+    device_class: duration
+    min_value: 0.1
+    max_value: 25.5
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
 
   #Intentionally skipping 178 as it appears unused and no documentation for what it may do.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     internal: true
     id: skip178
     register_type: holding
@@ -4307,6 +4702,7 @@ switch:
   #This is an 18kPV parameter?
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "AutoTestStart"
     id: AutoTestStart
     address: 98
@@ -4529,6 +4925,7 @@ switch:
   #Not sure this is exposed by EG4... in modbus documentation.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
+    reuse_previous_range: true
     name: "Clear Parallel Alarm"
     id: ClearFunction
     address: 114
@@ -5017,5 +5414,3 @@ datetime:
               - number.set:
                   id: ForcedDischgEnd3Raw
                   value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
-
-              

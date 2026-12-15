@@ -7,12 +7,11 @@ substitutions:
 
 select:
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "ReactivePowerCMDType"
     id: ReactivePowerCMDType
     address: 59
     value_type: U_WORD
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
       "Unit Power Factor": 0
@@ -26,12 +25,11 @@ select:
 
   #while these are not regulatory in nature, I think these likely should not be set directly. There is another setting for selecting system Grid type that likely controls these.
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Off-grid Output Voltage Setting"
     id: EPSVoltageSet
     address: 90
     value_type: U_WORD
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
       "208V": 208
@@ -42,12 +40,11 @@ select:
 
   #while these are not regulatory in nature, I think these likely should not be set directly. There is another setting for selecting system Grid type that likely controls these.
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Off-grid Output Frequency Setting"
     id: EPSFreqSet
     address: 91
     value_type: U_WORD
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
       "50Hz": 50
@@ -55,7 +52,7 @@ select:
 
 number:
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Connect Time"
     id: ConnectTime
     address: 23
@@ -64,12 +61,11 @@ number:
     device_class: duration
     min_value: 30
     max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reconnect Time"
     id: ReconnectTime
     address: 24
@@ -78,12 +74,11 @@ number:
     device_class: duration
     min_value: 0
     max_value: 900
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Voltage Limit Low"
     id: GridVoltConnLow
     address: 25
@@ -92,14 +87,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300 #Not sure what the value here is, but putting a limit
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Voltage Limit High"
     id: GridVoltConnHigh
     address: 26
@@ -108,14 +102,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit Low"
     id: GridFreqConnLow
     address: 27
@@ -124,14 +117,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit High"
     id: GridFreqConnHigh
     address: 28
@@ -140,14 +132,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Low"
     id: GridVoltLimit1Low
     address: 29
@@ -156,14 +147,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300 #Not sure what the value here is, but putting a limit
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit High"
     id: GridVoltLimit1High
     address: 30
@@ -172,14 +162,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Time Low"
     id: GridVoltLimit1LowTime
     address: 31
@@ -188,14 +177,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Time High"
     id: GridVoltLimit1HighTime
     address: 32
@@ -204,14 +192,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Low"
     id: GridVoltLimit2Low
     address: 33
@@ -220,14 +207,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300 #Not sure what the value here is, but putting a limit
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit High"
     id: GridVoltLimit2High
     address: 34
@@ -236,14 +222,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Time Low"
     id: GridVoltLimit2LowTime
     address: 35
@@ -252,14 +237,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Time High"
     id: GridVoltLimit2HighTime
     address: 36
@@ -268,14 +252,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Low"
     id: GridVoltLimit3Low
     address: 37
@@ -284,14 +267,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300 #Not sure what the value here is, but putting a limit
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit High"
     id: GridVoltLimit3High
     address: 38
@@ -300,14 +282,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Time Low"
     id: GridVoltLimit3LowTime
     address: 39
@@ -316,14 +297,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Time High"
     id: GridVoltLimit3HighTime
     address: 40
@@ -332,14 +312,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Voltage Moving Avg High"
     id: GridVoltMovAvgHigh
     address: 41
@@ -348,14 +327,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Low"
     id: GridFreqLimit1Low
     address: 42
@@ -364,14 +342,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit High"
     id: GridFreqLimit1High
     address: 43
@@ -380,14 +357,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Time Low"
     id: GridFreqLimit1LowTime
     address: 44
@@ -396,14 +372,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Time High"
     id: GridFreqLimit1HighTime
     address: 45
@@ -412,14 +387,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Low"
     id: GridFreqLimit2Low
     address: 46
@@ -428,14 +402,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit High"
     id: GridFreqLimit2High
     address: 47
@@ -444,14 +417,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Time Low"
     id: GridFreqLimit2LowTime
     address: 48
@@ -460,14 +432,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Time High"
     id: GridFreqLimit2HighTime
     address: 49
@@ -476,14 +447,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Low"
     id: GridFreqLimit3Low
     address: 50
@@ -492,14 +462,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
    
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit High"
     id: GridFreqLimit3High
     address: 51
@@ -508,14 +477,13 @@ number:
     device_class: frequency
     min_value: 45
     max_value: 65
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Time Low"
     id: GridFreqLimit3LowTime
     address: 52
@@ -524,14 +492,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Time High"
     id: GridFreqLimit3HighTime
     address: 53
@@ -540,14 +507,13 @@ number:
     device_class: duration
     min_value: 0
     #max_value: 600
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
     write_lambda: "return x * 100.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Max Q(V) curve"
     #USA Compliance Report Field Voltage-Reactive Power Mode Q1(%) or Q4(%)?
     id: MaxQPercentForQV
@@ -557,12 +523,11 @@ number:
     device_class: power_factor
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve undervoltage 2"
     #USA Compliance Report Field Voltage-Reactive Power Mode V2(V)
     id: V2L
@@ -572,14 +537,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve undervoltage 1"
     #USA Compliance Report Field Voltage-Reactive Power Mode V1(V)
     id: V1L
@@ -589,14 +553,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve overvoltage 1"
     #USA Compliance Report Field Voltage-Reactive Power Mode V3(V)
     id: V1H
@@ -606,14 +569,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve overvoltage 2"
     #USA Compliance Report Field Voltage-Reactive Power Mode V4(V)
     id: V2H
@@ -623,14 +585,13 @@ number:
     device_class: voltage
     min_value: 0
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Active Power Percent Set Value"
     id: ActivePowerPercentCMD
     address: 60
@@ -638,12 +599,11 @@ number:
     unit_of_measurement: "%"
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Percent CMD"
     id: ReactivePowerPercentCMD
     address: 61
@@ -651,26 +611,24 @@ number:
     unit_of_measurement: "%"
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "PF Set Value"
     id: PFCMD
     address: 62
     register_type: holding
     min_value: .750
     max_value: 2.000
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: .001
     lambda: "return x * 0.001;"
     write_lambda: "return x * 1000.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Power Ramp Rate"
     id: PowerSoftStartSlope
     address: 63
@@ -678,14 +636,13 @@ number:
     unit_of_measurement: "%"
     min_value: 1
     max_value: 4000
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Lock In Voltage cosphi(P)"
     id: LockInGridVForPFCurve
     address: 92
@@ -694,14 +651,13 @@ number:
     device_class: voltage
     min_value: 230
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Lock Out Voltage cosphi(P)"
     id: LockOutGridVForPFCurve
     address: 93
@@ -710,14 +666,13 @@ number:
     device_class: voltage
     min_value: 150
     max_value: 300
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;"     
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Lock In Power Q(V)"
     id: LockInPowerForQVCurve
     address: 94
@@ -726,12 +681,11 @@ number:
     device_class: power_factor
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Lock Out Power Q(V)"
     id: LockOutPowerForQVCurve
     address: 95
@@ -740,12 +694,11 @@ number:
     device_class: power_factor
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Q(V) Delay"
     id: DelayTimeForQVCurve
     address: 96
@@ -754,12 +707,11 @@ number:
     device_class: duration
     min_value: 0
     max_value: 20
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Delay"
     id: DelayTimeForOverFDerate
     address: 97
@@ -768,13 +720,12 @@ number:
     device_class: duration
     min_value: 0
     max_value: 10
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   #I believe this is a regulatory sensor, and I think the default value is set wrong at 604Hz
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Start Point"
     id: OVFDerateStartPoint
     register_type: holding
@@ -789,7 +740,7 @@ number:
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Reactive Power Max Q(V) curve"
     #USA Compliance Report Field Voltage-Reactive Power Mode Q2(%)?
     id: MinQPercentForQV
@@ -799,12 +750,11 @@ number:
     device_class: power_factor
     min_value: 0
     max_value: 100
-    skip_updates: ${skipUpdatesHolding}
     internal: ${regulatoryRegistersInternal}
     step: 1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Overfrequency Load Derate End Point"
     id: OVFDerateEndPoint
     register_type: holding
@@ -820,7 +770,7 @@ number:
 
   #I believe this is a regulatory sensor, and I think the default value is set wrong at 604Hz
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Underfrequency Load Reduction Start Point"
     id: UVFDerateStartPoint
     register_type: holding
@@ -835,7 +785,7 @@ number:
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "Underfrequency Load Derate End Point"
     id: UVFDerateEndPoint
     register_type: holding
@@ -850,7 +800,7 @@ number:
     internal: ${regulatoryRegistersInternal}  
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_hold
     name: "UVF Derate Ratio"
     id: UVFDerateRatio
     address: 136

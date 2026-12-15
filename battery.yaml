@@ -6,7 +6,7 @@
 
 sensor:
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5000"
     id: Bat05000
     register_type: read
@@ -14,7 +14,7 @@ sensor:
     value_type: U_WORD
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5001"
     id: Bat05001
     register_type: read
@@ -22,7 +22,7 @@ sensor:
     value_type: U_WORD
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5002"
     id: Bat05002
     register_type: read
@@ -30,7 +30,7 @@ sensor:
     value_type: U_WORD
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5003 - Capacity"
     id: Bat0Capacity
     register_type: read
@@ -39,7 +39,7 @@ sensor:
     value_type: U_WORD
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5004 - Recommended Charge Voltage"
     id: Bat0RecChargeVoltage
     register_type: read
@@ -51,7 +51,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5005 - Max Charge Current"
     id: Bat0MaxChargeCurrent
     register_type: read
@@ -63,7 +63,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5006 - Max Discharge Current"
     id: Bat0MaxDischargeCurrent
     register_type: read
@@ -75,7 +75,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5007 - Recommended Discharge Cut-off Voltage"
     id: Bat0RecDischargeCutoff
     register_type: read
@@ -87,7 +87,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5008 - Voltage"
     id: Bat0Voltage
     register_type: read
@@ -99,7 +99,7 @@ sensor:
       - multiply: 0.01
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5009 - Current"
     id: Bat0Current
     register_type: read
@@ -111,7 +111,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5010 - SOC"
     id: Bat05010SOC
     register_type: read
@@ -123,7 +123,7 @@ sensor:
       return raw & 0xFF;  
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5010 - SOH"
     id: Bat05010SOH
     register_type: read
@@ -135,7 +135,7 @@ sensor:
       return (raw >> 8) & 0xFF; // Upper 8 bits (HH)
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5011"
     id: Bat05011
     register_type: read
@@ -143,7 +143,7 @@ sensor:
     value_type: U_WORD    
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5012 - Cell Temp Max"
     id: Bat05012
     register_type: read
@@ -155,7 +155,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5013 - Cell Temp Min"
     id: Bat05013
     register_type: read
@@ -167,7 +167,7 @@ sensor:
       - multiply: 0.1
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5014 - Cell Voltage Max"
     id: Bat05014
     register_type: read
@@ -179,7 +179,7 @@ sensor:
       - multiply: 0.001
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5015 - Cell Voltage Min"
     id: Bat05015
     register_type: read
@@ -191,7 +191,7 @@ sensor:
       - multiply: 0.001
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5016 - Cell with min temp"
     id: Bat05016min
     register_type: read
@@ -202,7 +202,7 @@ sensor:
       return (raw >> 8) & 0xff;
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5016 - Cell with max temp"
     id: Bat05016max
     register_type: read
@@ -213,7 +213,7 @@ sensor:
       return raw & 0xff;
   
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5017 - Cell with min volt"
     id: Bat05017min
     register_type: read
@@ -224,7 +224,7 @@ sensor:
       return (raw >> 8) & 0xff;
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5017 - Cell with max volt"
     id: Bat05017max
     register_type: read
@@ -238,7 +238,7 @@ sensor:
 
 text_sensor:
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5018 - Firmware Version"
     id: Bat05018
     register_type: read
@@ -246,17 +246,16 @@ text_sensor:
     raw_encode: HEXBYTES 
     lambda: |-
       // 1. Convert the raw bytes (x) into a 16-bit integer (val)
-      uint16_t val = modbus_controller::word_from_hex_str(x, 0);
+      uint16_t val = modbus::helpers::word_from_hex_str(x, 0);
       
       // 2. Format as "HighByte.LowByte" with padding (e.g., 1.05)
       return str_sprintf("%u.%02u", (val >> 8), (val & 0xFF));
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 0 5019 - Serial Number"
     address: 5019
     register_type: read
-    register_count: 7
     response_size: 14
     raw_encode: NONE 
     lambda: |-
@@ -277,11 +276,10 @@ text_sensor:
       return serial;
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 1 5019 - Serial Number"
     address: 5049
     register_type: read
-    register_count: 7
     response_size: 14
     raw_encode: NONE 
     lambda: |-
@@ -302,11 +300,10 @@ text_sensor:
       return serial;
 
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 2 5019 - Serial Number"
     address: 5079
     register_type: read
-    register_count: 7
     response_size: 14
     raw_encode: NONE 
     lambda: |-
@@ -327,11 +324,10 @@ text_sensor:
       return serial;
       
   - platform: modbus_controller
-    modbus_controller_id: inverter_1
+    modbus_controller_id: inv_read
     name: "Battery 3 5019 - Serial Number"
     address: 5109
     register_type: read
-    register_count: 7
     response_size: 14
     raw_encode: NONE 
     lambda: |-
