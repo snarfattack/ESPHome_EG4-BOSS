@@ -15,6 +15,7 @@ esphome:
   devices:
     - id: battery_dev_${slot}
       name: "Battery ${slot}"
+      relation: via  # a separate physical device that HA reaches through this ESP
 
 globals:
   - id: bat_slot_idx_${slot}
