@@ -3,13 +3,8 @@
 #   - path: battery_slot.yaml
 #     vars:
 #       slot: 1
-#       serial: ""   # optional: pin this slot to a battery serial number
-# Without a serial, slot N shows the Nth battery discovered since boot, which can
-# change order after a restart. Pin serials once you know them (see the
-# "Battery Blocks Last Read" diagnostic) to keep each slot on the same battery.
-
-defaults:
-  serial: ""
+# Slot N shows the pack with address N (Battery_ID_0N on the EG4 portal), so the
+# numbering matches the portal and stays the same across reboots.
 
 esphome:
   devices:
@@ -17,35 +12,22 @@ esphome:
       name: "Battery ${slot}"
       relation: via  # a separate physical device that HA reaches through this ESP
 
-globals:
-  - id: bat_slot_idx_${slot}
-    type: int
-    restore_value: false
-    initial_value: '-1'
-
 interval:
   - interval: ${battery_refresh}
     then:
       - lambda: |-
-          // Resolve which cached battery this slot shows.
-          int idx = -1;
-          const std::string want = "${serial}";
-          if (!want.empty()) {
-            for (int k = 0; k < id(bat_known); k++) if (id(bat_serial)[k] == want) { idx = k; break; }
-          } else if (${slot} - 1 < id(bat_known)) {
-            idx = ${slot} - 1;
-          }
-          id(bat_slot_idx_${slot}) = idx;
-
-          const bool fresh = idx >= 0 && (millis() - id(bat_seen_ms)[idx]) < ${battery_stale}UL;
+          static_assert(${slot} >= 1 && ${slot} <= 16, "battery slot must be 1-16");
+          const int idx = ${slot} - 1;  // cache is indexed by pack address
+          const bool fresh = !id(bat_serial)[idx].empty() && (millis() - id(bat_seen_ms)[idx]) < ${battery_stale}UL;
           if (!fresh) {
             for (auto *s : {id(bat${slot}_soc), id(bat${slot}_soh), id(bat${slot}_voltage), id(bat${slot}_current),
                             id(bat${slot}_power), id(bat${slot}_cycles), id(bat${slot}_capacity),
                             id(bat${slot}_cell_temp_max), id(bat${slot}_cell_temp_min),
                             id(bat${slot}_cell_volt_max), id(bat${slot}_cell_volt_min), id(bat${slot}_cell_volt_delta),
-                            id(bat${slot}_max_chg_current), id(bat${slot}_max_dischg_current)})
+                            id(bat${slot}_max_chg_current), id(bat${slot}_max_dischg_current),
+                            id(bat${slot}_rec_chg_volt), id(bat${slot}_rec_dischg_volt)})
               s->publish_state(NAN);
-            if (idx < 0) id(bat${slot}_serial).publish_state("not seen");
+            if (id(bat_serial)[idx].empty()) id(bat${slot}_serial).publish_state("not seen");
             return;
           }
 
@@ -63,6 +45,8 @@ interval:
           id(bat${slot}_capacity).publish_state(r[3]);
           id(bat${slot}_max_chg_current).publish_state(r[5] * 0.1f);
           id(bat${slot}_max_dischg_current).publish_state(r[6] * 0.1f);
+          id(bat${slot}_rec_chg_volt).publish_state(r[4] * 0.1f);
+          id(bat${slot}_rec_dischg_volt).publish_state(r[7] * 0.1f);
           id(bat${slot}_cell_temp_max).publish_state((int16_t) r[12] * 0.1f);
           id(bat${slot}_cell_temp_min).publish_state((int16_t) r[13] * 0.1f);
           id(bat${slot}_cell_volt_max).publish_state(r[14] * 0.001f);
@@ -156,6 +140,24 @@ sensor:
     update_interval: never
   - platform: template
     device_id: battery_dev_${slot}
+    name: "Recommended Charge Voltage"
+    id: bat${slot}_rec_chg_volt
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Recommended Discharge Cut-off Voltage"
+    id: bat${slot}_rec_dischg_volt
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
     name: "Cell Temperature Max"
     id: bat${slot}_cell_temp_max
     unit_of_measurement: "°C"
@@ -203,7 +205,7 @@ sensor:
 text_sensor:
   - platform: template
     device_id: battery_dev_${slot}
-    name: "Serial Number"
+    name: "BMS ID"
     id: bat${slot}_serial
     icon: "mdi:identifier"
     entity_category: diagnostic
