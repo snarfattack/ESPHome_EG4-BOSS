@@ -53,6 +53,40 @@ interval:
               return eg4_advanced;
           then:
             - component.update: inv_bat
+      # Bank-level spreads from the cache (packs seen within battery_stale).
+      - lambda: |-
+          int n = 0;
+          float vmin = 1e9, vmax = -1e9, cmin = 1e9, cmax = -1e9, tmin = 1e9, tmax = -1e9, dmax = 0;
+          int smin = 1000, smax = -1, imin = -1, imax = -1;
+          for (int k = 0; k < 64; k++) {
+            if (id(bat_serial)[k].empty() || (millis() - id(bat_seen_ms)[k]) >= ${battery_stale}UL) continue;
+            const auto &r = id(bat_regs)[k];
+            const float v = r[8] * 0.01f;
+            n++;
+            if (v < vmin) { vmin = v; imin = k; }
+            if (v > vmax) { vmax = v; imax = k; }
+            cmax = std::max(cmax, r[14] * 0.001f);
+            cmin = std::min(cmin, r[15] * 0.001f);
+            dmax = std::max(dmax, ((int) r[14] - (int) r[15]) * 0.001f);
+            tmax = std::max(tmax, (int16_t) r[12] * 0.1f);
+            tmin = std::min(tmin, (int16_t) r[13] * 0.1f);
+            smin = std::min(smin, (int) (r[10] & 0xFF));
+            smax = std::max(smax, (int) (r[10] & 0xFF));
+          }
+          id(bank_packs_reporting).publish_state(n);
+          if (n == 0) {
+            for (auto *x : {id(bank_pack_volt_spread), id(bank_cell_volt_spread), id(bank_max_pack_cell_delta),
+                            id(bank_soc_spread), id(bank_cell_temp_spread)}) x->publish_state(NAN);
+            return;
+          }
+          id(bank_pack_volt_spread).publish_state(vmax - vmin);
+          id(bank_cell_volt_spread).publish_state(cmax - cmin);
+          id(bank_max_pack_cell_delta).publish_state(dmax);
+          id(bank_soc_spread).publish_state(smax - smin);
+          id(bank_cell_temp_spread).publish_state(tmax - tmin);
+          // Pack numbers only (no voltages), so it changes rarely and doesn't flood Activity.
+          const std::string ext = str_sprintf("Highest: Battery %d, Lowest: Battery %d", imax + 1, imin + 1);
+          if (id(bank_pack_volt_extremes).state != ext) id(bank_pack_volt_extremes).publish_state(ext);
 
 globals:
   # Cache, indexed by pack address (0-based, max 64: EG4 packs support addresses 1-64).
@@ -129,6 +163,13 @@ text_sensor:
       }
       return seen.empty() ? std::string("none") : seen;
 
+  - platform: template
+    name: "Battery Pack Voltage Extremes"
+    id: bank_pack_volt_extremes
+    icon: "mdi:battery-arrow-up-outline"
+    entity_category: diagnostic
+    update_interval: never
+
 sensor:
   - platform: template
     name: "Batteries Discovered"
@@ -139,3 +180,56 @@ sensor:
     state_class: measurement
     update_interval: ${battery_refresh}
     lambda: 'return id(bat_known);'
+
+  # Bank-level spreads across all packs with fresh data (computed every battery_refresh).
+  - platform: template
+    name: "Battery Packs Reporting"
+    id: bank_packs_reporting
+    icon: "mdi:battery-sync-outline"
+    accuracy_decimals: 0
+    state_class: measurement
+    update_interval: never
+  - platform: template
+    name: "Battery Pack Voltage Spread"
+    id: bank_pack_volt_spread
+    icon: "mdi:arrow-expand-vertical"
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    name: "Battery Cell Voltage Spread"
+    id: bank_cell_volt_spread
+    icon: "mdi:arrow-expand-vertical"
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    name: "Battery Largest Pack Cell Delta"
+    id: bank_max_pack_cell_delta
+    icon: "mdi:battery-alert-variant-outline"
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    name: "Battery SOC Spread"
+    id: bank_soc_spread
+    icon: "mdi:arrow-expand-vertical"
+    unit_of_measurement: "%"
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    name: "Battery Cell Temperature Spread"
+    id: bank_cell_temp_spread
+    icon: "mdi:thermometer-lines"
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
