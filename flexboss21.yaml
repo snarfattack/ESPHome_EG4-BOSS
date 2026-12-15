@@ -38,7 +38,7 @@ api:
 
 ota:
   - platform: esphome
-    password: !secret ota_key
+    encryption:
 
 time: # this will push the time from HA to ESPHome, so we can properly parse and display the inverter time from the holding registers
   - platform: homeassistant
