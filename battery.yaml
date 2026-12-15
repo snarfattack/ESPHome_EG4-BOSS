@@ -55,15 +55,15 @@ interval:
             - component.update: inv_bat
 
 globals:
-  # Cache, indexed by pack address (0-based, max 16).
+  # Cache, indexed by pack address (0-based, max 64: EG4 packs support addresses 1-64).
   - id: bat_regs
-    type: std::array<std::array<uint16_t, 30>, 16>
+    type: std::array<std::array<uint16_t, 30>, 64>
     restore_value: false
   - id: bat_serial
-    type: std::array<std::string, 16>
+    type: std::array<std::string, 64>
     restore_value: false
   - id: bat_seen_ms
-    type: std::array<uint32_t, 16>
+    type: std::array<uint32_t, 64>
     restore_value: false
   - id: bat_known
     type: int  # number of distinct packs seen since boot
@@ -99,14 +99,14 @@ text_sensor:
           if (c2 >= 32 && c2 <= 126) serial += c2;
         }
         if (serial.empty()) {
-          ESP_LOGD("battery", "block %d: empty", b);
+          ESP_LOGV("battery", "block %d: empty", b);
           continue;
         }
 
         // Pack address: high byte of register 26 (0-based).
         const uint16_t r26 = ((uint16_t) data[o + 52] << 8) | data[o + 53];
         const int idx = r26 >> 8;
-        if (idx < 0 || idx >= 16) {
+        if (idx < 0 || idx >= 64) {
           ESP_LOGW("battery", "block %d: %s has unexpected address register 0x%04X, skipped", b, serial.c_str(), r26);
           continue;
         }
@@ -121,16 +121,9 @@ text_sensor:
         }
         id(bat_seen_ms)[idx] = millis();
 
-        ESP_LOGD("battery", "block %d: %s idx %d SOC %u%% %.2f V %.1f A", b, serial.c_str(), idx,
+        ESP_LOGV("battery", "block %d: %s idx %d SOC %u%% %.2f V %.1f A", b, serial.c_str(), idx,
                  id(bat_regs)[idx][10] & 0xFF, id(bat_regs)[idx][8] * 0.01f,
                  (int16_t) id(bat_regs)[idx][9] * 0.1f);
-        // Undocumented registers: one of these may hold the pack's RS485/CAN address
-        // (the "Battery_ID_xx" the EG4 portal shows). Logged to find out which.
-        {
-          const auto &q = id(bat_regs)[idx];
-          ESP_LOGD("battery", "%s unknown regs: 0=%u 1=%u 2=%u 4=%u 7=%u 26=%u 27=%u 28=%u 29=%u",
-                   serial.c_str(), q[0], q[1], q[2], q[4], q[7], q[26], q[27], q[28], q[29]);
-        }
         if (!seen.empty()) seen += ", ";
         seen += serial;
       }
