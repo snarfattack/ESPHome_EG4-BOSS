@@ -228,8 +228,9 @@ sensor:
     name: "Battery Cell Temperature Spread"
     id: bank_cell_temp_spread
     icon: "mdi:thermometer-lines"
+    # A temperature difference, not a temperature: no device_class, so HA doesn't convert it
+    # like an absolute reading (a 3 C spread was being shown as 37.4 F).
     unit_of_measurement: "°C"
-    device_class: temperature
     state_class: measurement
     accuracy_decimals: 1
     update_interval: never
