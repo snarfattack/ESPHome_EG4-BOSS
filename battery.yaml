@@ -16,6 +16,9 @@
 #   17 cell no. min volt (hi) / max volt (lo)                18 firmware (major hi / minor lo)
 #   19-25 serial number (14 ASCII bytes)
 #
+# Only active when the inverter's battery type is Lithium with brand "1: EG4 Advanced"
+# (holding register 0). Other battery types/brands don't populate this block.
+#
 # Usage: include this file once, then battery_slot.yaml once per battery with vars
 # slot: 1..N (and optionally serial: "..." to pin a slot to a specific battery).
 
@@ -27,7 +30,27 @@ modbus_controller:
   - id: inv_bat
     address: 1
     modbus_id: mb
-    update_interval: ${battery_refresh}
+    update_interval: never  # polled by the interval below, only for EG4 Advanced batteries
+
+interval:
+  - interval: ${battery_refresh}
+    then:
+      - if:
+          condition:
+            lambda: |-
+              // Register 0: bits 8-9 battery type (2 = Lithium), bits 10-14 lithium brand (1 = EG4 Advanced).
+              if (!id(register0_raw).has_state()) return false;
+              const uint16_t r0 = (uint16_t) id(register0_raw).state;
+              const bool eg4_advanced = ((r0 >> 8) & 0x03) == 2 && ((r0 >> 10) & 0x1F) == 1;
+              static bool logged = false;
+              if (!eg4_advanced && !logged) {
+                ESP_LOGI("battery", "Battery type is not Lithium / EG4 Advanced (reg 0 = 0x%04X): per-battery reads disabled", r0);
+                logged = true;
+              }
+              if (eg4_advanced) logged = false;
+              return eg4_advanced;
+          then:
+            - component.update: inv_bat
 
 globals:
   # Cache, indexed in the order batteries are first seen (max 16).
