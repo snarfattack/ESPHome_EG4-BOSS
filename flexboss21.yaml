@@ -2957,6 +2957,7 @@ text_sensor:
     reuse_previous_range: true
     name: "Inverter Time"
     id: inverter_time
+    device_class: timestamp
     register_type: holding
     address: 12
     response_size: 6
@@ -2979,9 +2980,20 @@ text_sensor:
       int minutes = std::stoi(hex_minutes_str, nullptr, 16);
       int seconds = std::stoi(hex_seconds_str, nullptr, 16);
 
-      // The inverter clock is local wall time with no zone. Publishing it as a timestamp with
-      // the ESP's offset came out as +00:00, which HA then shifted by 6 hours. Show it as-is.
-      return str_sprintf("20%02d-%02d-%02d %02d:%02d:%02d", year, month, day, hours, minutes, seconds);
+      // The inverter clock is local wall time with no zone. Interpret it in the ESP's time zone
+      // (synced from HA via homeassistant_time), convert to an absolute time, and publish it in
+      // UTC so HA's timestamp device class shows the correct moment in any time zone.
+      ESPTime now = id(homeassistant_time).now();
+      if (!now.is_valid()) return {};  // no time sync yet: skip rather than publish a wrong zone
+      ESPTime t = now;
+      t.year = 2000 + year;
+      t.month = month;
+      t.day_of_month = day;
+      t.hour = hours;
+      t.minute = minutes;
+      t.second = seconds;
+      t.recalc_timestamp_local();
+      return ESPTime::from_epoch_utc(t.timestamp).strftime("%Y-%m-%dT%H:%M:%S+00:00");
 
   - platform: template
     name: "Grid Detected Phases"
