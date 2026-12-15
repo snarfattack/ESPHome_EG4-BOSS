@@ -1,7 +1,8 @@
 substitutions:
   name: "flexboss21"
   friendly_name: "FlexBOSS21"
-  holdingrefresh: 4h
+  holdingrefresh: 1min  # settings change outside HA too (Predbat, EG4 portal); two Modbus requests per read
+  regulatoryRegistersInternal: "true"  # set false in the device config to expose regulatory controls
   inverter_time_max_drift: "60"  # seconds; auto-sync the inverter clock when it is off by more than this
   rmw_settle: 2s  # wait after forcing a holding-register read before a read-modify-write
   
@@ -231,6 +232,52 @@ script:
                 level: WARN
                 format: "rmw_stSysEnable_RawValue: register not read yet, write skipped"
 
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  # Read-modify-write for holding register "register0_raw". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_register0_raw
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(register0_raw).has_state();'
+          then:
+            - number.set:
+                id: register0_raw
+                value: !lambda 'return (float) ((((uint16_t) id(register0_raw).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_register0_raw: register not read yet, write skipped"
+  # Read-modify-write for holding register "uFuncEn2_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_uFuncEn2_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(uFuncEn2_RawValue).has_state();'
+          then:
+            - number.set:
+                id: uFuncEn2_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(uFuncEn2_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_uFuncEn2_RawValue: register not read yet, write skipped"
+
 button:
   - platform: template
     name: "Read Hold Registers"
@@ -252,6 +299,23 @@ button:
     on_press:
       then:
         - component.update: inv_read
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "AFCI Alarm Clear"
+    icon: "mdi:alarm"
+    on_press:
+      # Register 179 bit 2 (AFCIAlarmClr, 1 = clear). Pulse it: set, give the inverter time
+      # to act, then clear it so later writes to register 179 don't keep re-sending "clear".
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0004
+          clear_bits: 0
+      - delay: 10s
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0004
 
 binary_sensor:
   - platform: template
@@ -3280,6 +3344,84 @@ select:
       "UPS (170-280V 10ms)": 1
       "GEN (90-280V 20ms)": 2
 
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "Battery Type"
+    id: BatteryType
+    options:
+      - "No Battery"
+      - "Lead Acid"
+      - "Lithium"
+    set_action:
+      - script.execute:
+          id: rmw_register0_raw
+          set_bits: !lambda 'return (id(BatteryType).index_of(x).value_or(0) & 0x03) << 8;'
+          clear_bits: 0x0300
+
+  - platform: template
+    name: "Battery Lithium Brand Comms"
+    id: LithiumBrand
+    options:
+      - "0: EG4"
+      - "1: EG4 Advanced"
+      - "2: "
+      - "5: "
+      - "6: "
+      - "8: "
+      - "11: "
+      - "14: "
+      - "18: "
+      - "19: "
+      - "20: "
+      - "21: "
+      - "22: BRIGGS"
+      - "28: "
+      - "30: Lithium no Comms: 15 cells in series"
+      - "31: Lithium no Comms: 16 cells in series"
+    set_action:
+      - script.execute:
+          id: rmw_register0_raw
+          set_bits: !lambda 'return (atoi(x.c_str()) & 0x1F) << 10;'
+          clear_bits: 0x7C00
+
+  - platform: template
+    name: "Battery Charge Control"
+    id: uFuncEn2_ubBatChgcontrol
+    options: 
+      - "SOC"
+      - "Volt"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubBatChgcontrol).index_of(x).value_or(0) & 0x01) << 9;'
+          clear_bits: 0x0200
+
+  - platform: template
+    name: "Battery discharge Control"
+    id: uFuncEn2_ubBatDischgcontrol
+    options: 
+      - "SOC"
+      - "Volt"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubBatDischgcontrol).index_of(x).value_or(0) & 0x01) << 10;'
+          clear_bits: 0x0400
+
+  #FlexBoss doesn't have this port
+  - platform: template
+    name: "Smart Load Enable"
+    id: uFuncEn2_ubSmartLoadEn
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    options: 
+      - "Generator"
+      - "Smart Load"
+    set_action: 
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: !lambda 'return (id(uFuncEn2_ubSmartLoadEn).index_of(x).value_or(0) & 0x01) << 13;'
+          clear_bits: 0x2000
+
 number:
   #this option is useless to read and change... for documentation only
   - platform: modbus_controller
@@ -4518,6 +4660,111 @@ number:
 
 
 # This is here to ensure that the LED for 'Cloud' isn't half-lit
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "Register0"
+    id: register0_raw
+    internal: true  # raw register; use the decoded entities
+    reuse_previous_range: true  # join the package's holding request block
+    address: 0
+    register_type: holding
+    value_type: U_WORD
+    on_value: 
+      then:
+        - lambda: |-
+            int val = ((int)x >> 8) & 0x03;
+            auto option = id(BatteryType).at(val);
+            if (option.has_value()) { id(BatteryType).publish_state(option.value()); }
+        - lambda: |-
+            // 1. Extract the 5 bits starting at bit 10
+            int val = ((int)x >> 10) & 0x1F;
+            
+            // 2. Create the search prefix (e.g., "22:")
+            std::string prefix = std::to_string(val) + ":";
+            
+            // 3. Use a reference (&) to the options to avoid the "deleted function" copy error
+            auto &options = id(LithiumBrand).traits.get_options();
+            
+            for (const auto &opt : options) {
+                // Convert the option to a std::string to use .find()
+                std::string s_opt = opt; 
+                if (s_opt.find(prefix) == 0) {
+                    id(LithiumBrand).publish_state(s_opt);
+                    return;
+                }
+            }
+            ESP_LOGW("modbus_select", "No option found starting with: %s", prefix.c_str());
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "reg1"
+    id: reg1
+    internal: true  # raw register; use the decoded entities
+    reuse_previous_range: true  # join the package's holding request block
+    address: 1
+    register_type: holding
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "uFuncEn2"
+    id: uFuncEn2_RawValue
+    reuse_previous_range: true  # join the package's holding request block
+    address: 179
+    register_type: holding
+    internal: true
+    value_type: U_WORD
+    on_value:
+      - switch.template.publish:
+          id: uFuncEn2_ACCTDirection
+          state: !lambda 'return (bool)((int)x & (1 << 0));'   
+      - switch.template.publish:
+          id: uFuncEn2_PVCTDirection
+          state: !lambda 'return (bool)((int)x & (1 << 1));'   
+      - switch.template.publish:
+          id: uFuncEn2_PVSellFirst
+          state: !lambda 'return (bool)((int)x & (1 << 3));'   
+      - switch.template.publish:
+          id: uFuncEn2_VoltWattEv
+          state: !lambda 'return (bool)((int)x & (1 << 4));'   
+      - switch.template.publish:
+          id: uFuncEn2_TriptimeUnit
+          state: !lambda 'return (bool)((int)x & (1 << 5));'   
+      - switch.template.publish:
+          id: uFuncEn2_ActPowerCMDEn
+          state: !lambda 'return (bool)((int)x & (1 << 6));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubGridPeakShaving
+          state: !lambda 'return (bool)((int)x & (1 << 7));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubGenPeakShaving
+          state: !lambda 'return (bool)((int)x & (1 << 8));'   
+      - lambda: |-
+          int val = ((int)x >> 9) & 0x01;
+          auto option = id(uFuncEn2_ubBatChgcontrol).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubBatChgcontrol).publish_state(option.value()); }
+      - lambda: |-
+          int val = ((int)x >> 10) & 0x01;
+          auto option = id(uFuncEn2_ubBatDischgcontrol).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubBatDischgcontrol).publish_state(option.value()); }          
+      - switch.template.publish:
+          id: uFuncEn2_ubACcoupling
+          state: !lambda 'return (bool)((int)x & (1 << 11));'   
+      - switch.template.publish:
+          id: uFuncEn2_ubPVArcEn
+          state: !lambda 'return (bool)((int)x & (1 << 12));'   
+      - lambda: |-
+          int val = ((int)x >> 13) & 0x01;
+          auto option = id(uFuncEn2_ubSmartLoadEn).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubSmartLoadEn).publish_state(option.value()); }
+      - switch.template.publish:
+          id: uFuncEn2_ubRSDDisable
+          state: !lambda 'return (bool)((int)x & (1 << 14));'   
+      - switch.template.publish:
+          id: uFuncEn2_OnGridAlwaysOn
+          state: !lambda 'return (bool)((int)x & (1 << 15));'   
 switch:
   - platform: template
     name: "Auto Sync Inverter Time"
@@ -4991,6 +5238,190 @@ switch:
           id: rmw_stSysEnable_RawValue
           set_bits: 0
           clear_bits: 0x0100
+
+  # ---- Moved from the device config (flexboss21-1.yaml) ----
+  - platform: template
+    name: "AC CT Direction Reverse"
+    id: uFuncEn2_ACCTDirection
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0001
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0001
+
+  #Not a setting exposed by the FlexBoss as the CTs are built into it.
+  - platform: template
+    name: "PV CT Direction Reverse"
+    id: uFuncEn2_PVCTDirection
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
+
+  - platform: template
+    name: "Forced Discharge Mode Export PV Only"
+    id: uFuncEn2_PVSellFirst
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0008
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0008
+
+  #This is a regulatory control
+  - platform: template
+    name: "Volt Watt Enabled"
+    id: uFuncEn2_VoltWattEv
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
+
+  #Not sure what this value is I don't see it exposed by EG4.
+  - platform: template
+    name: "Triptime Unit"
+    id: uFuncEn2_TriptimeUnit
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0020
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0020
+
+  #I believe this is a regulatory switch
+  - platform: template
+    name: "Act Power CMD Enable"
+    id: uFuncEn2_ActPowerCMDEn
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0040
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0040
+
+  - platform: template
+    name: "Grid Peak Shaving Mode"
+    id: uFuncEn2_ubGridPeakShaving
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0080
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0080
+
+  #Generator mode is not enabled on the FlexBoss
+  - platform: template
+    name: "Generator Peak Shaving Mode"
+    id: uFuncEn2_ubGenPeakShaving
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0100
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0100
+
+  #I don't think this is for the FlexBoss
+  - platform: template
+    name: "AC Coupling"
+    id: uFuncEn2_ubACcoupling
+    entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0800
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0800
+
+  - platform: template
+    name: "PV Arc"
+    id: uFuncEn2_ubPVArcEn
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x1000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x1000
+
+  - platform: template
+    name: "RSD"
+    id: uFuncEn2_ubRSDDisable
+    inverted: True
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x4000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x4000
+
+  #Not able to find where this setting may be in EG4
+  - platform: template
+    name: "On Grid Always On"
+    id: uFuncEn2_OnGridAlwaysOn
+    internal: true
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x8000
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x8000
 
 
 
