@@ -128,92 +128,96 @@ binary_sensor:
   - platform: template
     name: "AC Couple Enabled"
     id: ACCoupleEnabled
+    entity_category: diagnostic
     #Published from Sensor, register 77
 
   - platform: template
     name: "Smart Load On"
     id: SmartLoadEnOn
+    entity_category: diagnostic
     #Published from Sensor, register 77
     
+  # AFCI flag bits from register 144. Bit meanings are unconfirmed on this firmware (EG4 does not show
+  # AFCI alarms), so these are raw diagnostic bits, not problem sensors.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Alarm CH1"
     id: AFCIFlag_ArcAlarmCH1
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x01
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Alarm CH2"
     id: AFCIFlag_ArcAlarmCH2
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x02
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Alarm CH3"
     id: AFCIFlag_ArcAlarmCH3
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x04
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Alarm CH4"
     id: AFCIFlag_ArcAlarmCH4
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x08
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Self Test Result CH1"
     id: AFCIFlag_SelfTestResultCH1
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x10
-    device_class: problem
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Self Test Result CH2"
     id: AFCIFlag_SelfTestResultCH2
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x20
-    device_class: problem
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Self Test Result CH3"
     id: AFCIFlag_SelfTestResultCH3
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x40
-    device_class: problem
     
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Self Test Result CH4"
     id: AFCIFlag_SelfTestResultCH4
+    entity_category: diagnostic
     register_type: read
     address: 144
     bitmask: 0x80
-    device_class: problem
     
 sensor:
   - platform: modbus_controller
@@ -1731,6 +1735,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Voltage"
     id: GenVolt
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 121
     unit_of_measurement: "V"
@@ -1746,6 +1751,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Frequency"
     id: GenFreq
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 122
     unit_of_measurement: "Hz"
@@ -1760,6 +1766,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Power"
     id: GenPower
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 123
     unit_of_measurement: "W"
@@ -1771,6 +1778,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Energy (Day)"
     id: Egen_day
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 124
     unit_of_measurement: "kWh"
@@ -1786,6 +1794,7 @@ sensor:
     reuse_previous_range: false  # start of request block 125-249
     name: "Generator Energy (Total)"
     id: Egen_all
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 125
     unit_of_measurement: "kWh"
@@ -1944,6 +1953,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI current CH1"
     id: AFCI_CurrCH1
+    entity_category: diagnostic
     register_type: read
     address: 140
     unit_of_measurement: mA
@@ -1955,6 +1965,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI current CH2"
     id: AFCI_CurrCH2
+    entity_category: diagnostic
     register_type: read
     address: 141
     unit_of_measurement: mA
@@ -1966,6 +1977,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI current CH3"
     id: AFCI_CurrCH3
+    entity_category: diagnostic
     register_type: read
     address: 142
     unit_of_measurement: mA
@@ -1977,6 +1989,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI current CH4"
     id: AFCI_CurrCH4
+    entity_category: diagnostic
     register_type: read
     address: 143
     unit_of_measurement: mA
@@ -1989,6 +2002,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Flags"
     id: AFCIFlags
+    entity_category: diagnostic
     register_type: read
     address: 144
     accuracy_decimals: 0
@@ -1999,6 +2013,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc CH1"
     id: AFCI_ArcCH1
+    entity_category: diagnostic
     register_type: read
     address: 145
     accuracy_decimals: 0
@@ -2009,6 +2024,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc CH2"
     id: AFCI_ArcCH2
+    entity_category: diagnostic
     register_type: read
     address: 146
     accuracy_decimals: 0
@@ -2019,6 +2035,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc CH3"
     id: AFCI_ArcCH3
+    entity_category: diagnostic
     register_type: read
     address: 147
     accuracy_decimals: 0
@@ -2029,6 +2046,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc CH4"
     id: AFCI_ArcCH4
+    entity_category: diagnostic
     register_type: read
     address: 148
     accuracy_decimals: 0
@@ -2039,6 +2057,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc Max CH1"
     id: AFCI_MaxArcCH1
+    entity_category: diagnostic
     register_type: read
     address: 149
     accuracy_decimals: 0
@@ -2049,6 +2068,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc Max CH2"
     id: AFCI_MaxArcCH2
+    entity_category: diagnostic
     register_type: read
     address: 150
     accuracy_decimals: 0
@@ -2059,6 +2079,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc Max CH3"
     id: AFCI_MaxArcCH3
+    entity_category: diagnostic
     register_type: read
     address: 151
     accuracy_decimals: 0
@@ -2069,6 +2090,7 @@ sensor:
     reuse_previous_range: true
     name: "AFCI Arc Max CH4"
     id: AFCI_MaxArcCH4
+    entity_category: diagnostic
     register_type: read
     address: 152
     accuracy_decimals: 0
@@ -2079,6 +2101,7 @@ sensor:
     reuse_previous_range: true
     name: "AC Couple Power"
     id: ACCouplePower
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 153
     unit_of_measurement: "W"
@@ -2374,6 +2397,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Voltage L1N"
     id: VgenL1N
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 195
     unit_of_measurement: "V"
@@ -2388,6 +2412,7 @@ sensor:
     reuse_previous_range: true
     name: "Generator Voltage L2N"
     id: VgenL2N
+    entity_category: diagnostic  # reported via GridBOSS
     register_type: read
     address: 196
     unit_of_measurement: "V"
@@ -2663,11 +2688,13 @@ text_sensor:
   - platform: template
     name: "AC Couple Inverter Flow"
     id: ACCoupleInverterFlow
+    entity_category: diagnostic  # reported via GridBOSS
     #Published from Sensor, register 77
     
   - platform: template
     name: "Smart Load Flow"
     id: SmartLoadFlow
+    entity_category: diagnostic  # reported via GridBOSS
     #Published from Sensor, register 77
 
   - platform: template
@@ -3030,7 +3057,6 @@ select:
   - platform: template
     name: "Gen Charge Type"
     id: stSysEnable_GenChargeType
-    internal: true
     options: 
       - "Batt Volt"
       - "SOC"
@@ -4188,7 +4214,7 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
 
-  #not used in the flexboss as it has no Gen port. Assuming based on other controls this is actually in kW, not W like the modbus doc says.
+  # EG4 portal "Gen Rated Power(kW)" (Micro-Grid section, 12 kW). Raw value is 0.1 kW, not W as the modbus doc says.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -4201,7 +4227,101 @@ number:
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
-    internal: true
+
+  # Generator charge settings (EG4 portal: Micro-Grid section). Registers per the LuxPower holding map.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Start Volt"
+    id: GenChgStartVolt
+    address: 194
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 38.4
+    max_value: 52.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge End Volt"
+    id: GenChgEndVolt
+    address: 195
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 48.0
+    max_value: 59.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Start SOC"
+    id: GenChgStartSOC
+    address: 196
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 90
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge End SOC"
+    id: GenChgEndSOC
+    address: 197
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 20
+    max_value: 100
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Charge Current Limit"
+    id: GenChgCurr
+    address: 198
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "A"
+    device_class: current
+    min_value: 0
+    max_value: 400
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Cool-Down Time"
+    id: GenCoolDownTime
+    address: 237
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "min"
+    device_class: duration
+    min_value: 0.1
+    max_value: 25.5
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
 
   #Intentionally skipping 178 as it appears unused and no documentation for what it may do.
   - platform: modbus_controller
