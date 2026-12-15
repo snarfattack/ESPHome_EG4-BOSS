@@ -38,7 +38,7 @@ api:
 
 ota:
   - platform: esphome
-    encryption:
+    encryption:  # reuses the api encryption key (ESPHome 2026.9+)
 
 time: # this will push the time from HA to ESPHome, so we can properly parse and display the inverter time from the holding registers
   - platform: homeassistant
@@ -2092,10 +2092,15 @@ sensor:
     unit_of_measurement: "W"
     device_class: power
     state_class: measurement
-    update_interval: never
+    update_interval: 10s  # matches the inv_read poll
     lambda: |-
-      if (std::isnan(id(Ploadongrid).state) || std::isnan(id(Peps).state)) { return NAN; }
-      return id(Ploadongrid).state + id(Peps).state;
+      // Energy balance, the same way the LuxPower integration derives home consumption.
+      // Registers 170 (on-grid load) + 24 (EPS) came out as 0 on the FlexBOSS, so they are not used.
+      // Load = grid import - grid export + inverter output - AC charging (rectifier) power
+      if (std::isnan(id(Ptouser).state) || std::isnan(id(Ptogrid).state) ||
+          std::isnan(id(Pinv).state) || std::isnan(id(Prec).state)) { return NAN; }
+      float load = id(Ptouser).state - id(Ptogrid).state + id(Pinv).state - id(Prec).state;
+      return load < 0 ? 0 : load;
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2121,10 +2126,13 @@ sensor:
     unit_of_measurement: "kWh"
     device_class: energy
     state_class: total_increasing
-    update_interval: never
+    update_interval: 10s
     lambda: |-
-      if (std::isnan(id(Eload_day).state) || std::isnan(id(Eeps_day).state)) { return NAN; }
-      return id(Eload_day).state + id(Eeps_day).state;
+      // Same energy balance as Load Power, using today's counters.
+      if (std::isnan(id(Etouser_day).state) || std::isnan(id(Etogrid_day).state) ||
+          std::isnan(id(Einv_day).state) || std::isnan(id(Erec_day).state)) { return NAN; }
+      float e = id(Etouser_day).state - id(Etogrid_day).state + id(Einv_day).state - id(Erec_day).state;
+      return e < 0 ? 0 : e;
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2147,13 +2155,16 @@ sensor:
   - platform: template  
     name: "Load Energy (Total)"
     id: LoadEnergy_all
-    unit_of_measurement: "KWh"
+    unit_of_measurement: "kWh"
     device_class: energy
     state_class: total_increasing
-    update_interval: never
+    update_interval: 60s
     lambda: |-
-      if (std::isnan(id(Eload_all).state) || std::isnan(id(Eeps_all).state)) { return NAN; }
-      return id(Eload_all).state + id(Eeps_all).state;
+      // Same energy balance as Load Power, using lifetime counters.
+      if (std::isnan(id(Etouser_all).state) || std::isnan(id(Etogrid_all).state) ||
+          std::isnan(id(Einv_all).state) || std::isnan(id(Erec_all).state)) { return NAN; }
+      float e = id(Etouser_all).state - id(Etogrid_all).state + id(Einv_all).state - id(Erec_all).state;
+      return e < 0 ? 0 : e;
       
   - platform: modbus_controller
     modbus_controller_id: inv_read
