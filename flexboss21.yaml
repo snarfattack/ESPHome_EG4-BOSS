@@ -3057,6 +3057,14 @@ select:
   - platform: template
     name: "Gen Charge Type"
     id: stSysEnable_GenChargeType
+    # Register 120 bit 7 (GenChargeType, 0 = Volt, 1 = SOC per the LuxPower map).
+    # ASSUMPTION: unused on the FlexBOSS. It has no GEN port, and the EG4 portal has no
+    # generator Volt/SOC selector. The Micro-Grid section instead follows the main
+    # "Batt Charge Control" setting (register 179 bit 9): with SOC selected, the generator
+    # Charge Start/End Volt fields are greyed out. This bit reads 0 (Volt) while the portal
+    # behaves as SOC, and it did not change when the GridBOSS "Generator SOC/Vbat Enable"
+    # was toggled. Kept as a diagnostic only until a FlexBOSS use for it is found.
+    entity_category: diagnostic
     options: 
       - "Batt Volt"
       - "SOC"
