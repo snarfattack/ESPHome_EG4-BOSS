@@ -190,7 +190,7 @@ sensor:
     state_class: measurement
     update_interval: never
   - platform: template
-    name: "Battery Pack Voltage Spread"
+    name: "Battery Bank Voltage Spread"
     id: bank_pack_volt_spread
     icon: "mdi:arrow-expand-vertical"
     unit_of_measurement: "V"
