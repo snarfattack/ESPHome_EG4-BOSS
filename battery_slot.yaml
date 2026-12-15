@@ -1,0 +1,254 @@
+# One battery's sensors, shown in HA as its own device ("Battery <slot>").
+# Include once per battery:
+#   - path: battery_slot.yaml
+#     vars:
+#       slot: 1
+# Slot N shows the pack with address N (Battery_ID_0N on the EG4 portal), so the
+# numbering matches the portal and stays the same across reboots.
+
+esphome:
+  devices:
+    - id: battery_dev_${slot}
+      name: "Battery ${slot}"
+      relation: via  # a separate physical device that HA reaches through this ESP
+
+interval:
+  - interval: ${battery_refresh}
+    then:
+      - lambda: |-
+          static_assert(${slot} >= 1 && ${slot} <= 64, "battery slot must be 1-64");
+          const int idx = ${slot} - 1;  // cache is indexed by pack address
+          const bool fresh = !id(bat_serial)[idx].empty() && (millis() - id(bat_seen_ms)[idx]) < ${battery_stale}UL;
+          if (!fresh) {
+            for (auto *s : {id(bat${slot}_soc), id(bat${slot}_soh), id(bat${slot}_voltage), id(bat${slot}_current),
+                            id(bat${slot}_power), id(bat${slot}_cycles), id(bat${slot}_capacity),
+                            id(bat${slot}_cell_temp_max), id(bat${slot}_cell_temp_min),
+                            id(bat${slot}_cell_volt_max), id(bat${slot}_cell_volt_min), id(bat${slot}_cell_volt_delta),
+                            id(bat${slot}_max_chg_current), id(bat${slot}_max_dischg_current),
+                            id(bat${slot}_rec_chg_volt), id(bat${slot}_rec_dischg_volt)})
+              s->publish_state(NAN);
+            if (id(bat_serial)[idx].empty()) id(bat${slot}_serial).publish_state("not seen");
+            return;
+          }
+
+          const auto &r = id(bat_regs)[idx];
+          const float volt = r[8] * 0.01f;
+          const float curr = (int16_t) r[9] * 0.1f;
+          id(bat${slot}_serial).publish_state(id(bat_serial)[idx]);
+          id(bat${slot}_firmware).publish_state(str_sprintf("%u.%02u", r[18] >> 8, r[18] & 0xFF));
+          id(bat${slot}_soc).publish_state(r[10] & 0xFF);
+          id(bat${slot}_soh).publish_state(r[10] >> 8);
+          id(bat${slot}_voltage).publish_state(volt);
+          id(bat${slot}_current).publish_state(curr);
+          id(bat${slot}_power).publish_state(volt * curr);
+          id(bat${slot}_cycles).publish_state(r[11]);
+          id(bat${slot}_capacity).publish_state(r[3]);
+          id(bat${slot}_max_chg_current).publish_state(r[5] * 0.1f);
+          id(bat${slot}_max_dischg_current).publish_state(r[6] * 0.1f);
+          id(bat${slot}_rec_chg_volt).publish_state(r[4] * 0.1f);
+          id(bat${slot}_rec_dischg_volt).publish_state(r[7] * 0.1f);
+          id(bat${slot}_cell_temp_max).publish_state((int16_t) r[12] * 0.1f);
+          id(bat${slot}_cell_temp_min).publish_state((int16_t) r[13] * 0.1f);
+          id(bat${slot}_cell_volt_max).publish_state(r[14] * 0.001f);
+          id(bat${slot}_cell_volt_min).publish_state(r[15] * 0.001f);
+          id(bat${slot}_cell_volt_delta).publish_state(((int) r[14] - (int) r[15]) * 0.001f);
+          // Undocumented words, published raw as hex for history (likely fault / warning / status).
+          id(bat${slot}_fault).publish_state(str_sprintf("0x%04X", r[0]));
+          id(bat${slot}_warning).publish_state(str_sprintf("0x%04X", r[1]));
+          id(bat${slot}_status).publish_state(str_sprintf("0x%04X", r[2]));
+          id(bat${slot}_cells).publish_state(str_sprintf("Temp min #%u, max #%u; Volt min #%u, max #%u",
+                                             r[16] >> 8, r[16] & 0xFF, r[17] >> 8, r[17] & 0xFF));
+
+sensor:
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "SOC"
+    id: bat${slot}_soc
+    unit_of_measurement: "%"
+    device_class: battery
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "SOH"
+    id: bat${slot}_soh
+    unit_of_measurement: "%"
+    icon: "mdi:battery-heart-variant"
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Voltage"
+    id: bat${slot}_voltage
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Current"
+    id: bat${slot}_current
+    unit_of_measurement: "A"
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Power"
+    id: bat${slot}_power
+    unit_of_measurement: "W"
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cycle Count"
+    id: bat${slot}_cycles
+    icon: "mdi:counter"
+    state_class: total_increasing
+    accuracy_decimals: 0
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Capacity"
+    id: bat${slot}_capacity
+    unit_of_measurement: "Ah"
+    icon: "mdi:battery-high"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Max Charge Current"
+    id: bat${slot}_max_chg_current
+    unit_of_measurement: "A"
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Max Discharge Current"
+    id: bat${slot}_max_dischg_current
+    unit_of_measurement: "A"
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Recommended Charge Voltage"
+    id: bat${slot}_rec_chg_volt
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Recommended Discharge Cut-off Voltage"
+    id: bat${slot}_rec_dischg_volt
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cell Temperature Max"
+    id: bat${slot}_cell_temp_max
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cell Temperature Min"
+    id: bat${slot}_cell_temp_min
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cell Voltage Max"
+    id: bat${slot}_cell_volt_max
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cell Voltage Min"
+    id: bat${slot}_cell_volt_min
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Cell Voltage Delta"
+    id: bat${slot}_cell_volt_delta
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 3
+    update_interval: never
+
+text_sensor:
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "BMS ID"
+    id: bat${slot}_serial
+    icon: "mdi:identifier"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Firmware"
+    id: bat${slot}_firmware
+    icon: "mdi:information-outline"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Extreme Cells"
+    id: bat${slot}_cells
+    icon: "mdi:grid"
+    entity_category: diagnostic
+    update_interval: never
+  # Undocumented block registers, kept raw so HA records every change (and alarms
+  # show up in the Activity log). Best guesses from the block layout:
+  # offset 0 = BMS fault code, 1 = BMS warning code, 2 = status flags.
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Fault Code (raw)"
+    id: bat${slot}_fault
+    icon: "mdi:alert-octagon-outline"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Warning Code (raw)"
+    id: bat${slot}_warning
+    icon: "mdi:alert-outline"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Status Flags (raw)"
+    id: bat${slot}_status
+    icon: "mdi:flag-outline"
+    entity_category: diagnostic
+    update_interval: never
