@@ -114,6 +114,18 @@ binary_sensor:
             };
 
   - platform: template
+    name: "Grid Connected Status"
+    id: GridConnected
+    device_class: connectivity
+    # Grid is present when the grid-side voltage and frequency are both in a plausible range.
+    # Registers 12 (VacR) and 15 (Fac) are read every 10s.
+    lambda: |-
+      float v = id(VacR).state;
+      float f = id(Fac).state;
+      if (std::isnan(v) || std::isnan(f)) { return {}; }
+      return v > 100.0f && f > 45.0f && f < 65.0f;
+
+  - platform: template
     name: "AC Couple Enabled"
     id: ACCoupleEnabled
     #Published from Sensor, register 77
