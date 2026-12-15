@@ -1,0 +1,85 @@
+# Battery charge/discharge limits in WATTS, for Predbat (charge_rate / discharge_rate) or anything
+# else that thinks in power. The inverter only takes amps (holding registers 101/102), and it
+# turns amps back into power using the NOMINAL voltage (e.g. 250 A x 48 V = 12 kW), not the live
+# battery voltage. So both directions use the same fixed voltage:
+#
+#   write: amps  = watts / power_limit_nominal_volts, rounded up
+#   read:  watts = amps  x power_limit_nominal_volts
+#
+# The inverter limits the battery to 12 kW, so that's the maximum: 12000 W / 48 V = 250 A.
+#
+# The watts value shown is always the inverter's current amp setting converted to watts, so
+# Predbat reads back what the inverter is really set to, including changes made elsewhere (EG4
+# app, portal). Because amps are whole numbers, it reads back in 48 W steps: setting 11000 W
+# writes 230 A, which reads back as 11040 W.
+#
+# A write only happens when a value is set from HA and the amps differ from the inverter's
+# current setting. Nothing is written at boot.
+#
+# Requires flexboss21.yaml (uses ChargeCurr, DischgCurr).
+
+substitutions:
+  battery_power_limit_max: "12000"    # W; the inverter's battery limit
+  power_limit_nominal_volts: "48"     # V; the voltage the inverter uses to turn amps into watts
+
+script:
+  - id: write_battery_power_limit
+    mode: queued
+    parameters:
+      discharge: bool
+      watts: float
+    then:
+      - lambda: |-
+          auto *amps = discharge ? id(DischgCurr) : id(ChargeCurr);
+          const int want = (std::isnan(watts) || watts <= 0) ? 0
+                           : (int) ceilf(watts / ${power_limit_nominal_volts});
+          const float have = amps->state;
+          if (!std::isnan(have) && want == (int) lroundf(have)) return;
+          ESP_LOGI("power_limit", "%s: %.0f W / %d V -> %d A (was %.0f A)",
+                   discharge ? "discharge" : "charge", watts, ${power_limit_nominal_volts}, want, have);
+          auto call = amps->make_call();
+          call.set_value(want);
+          call.perform();
+
+number:
+  - platform: template
+    name: "Battery Charge Power Limit"
+    id: ChargePowerLimitW
+    icon: "mdi:battery-arrow-up"
+    unit_of_measurement: "W"
+    device_class: power
+    mode: box
+    min_value: 0
+    max_value: ${battery_power_limit_max}
+    step: 1
+    update_interval: 10s
+    lambda: |-
+      const float a = id(ChargeCurr).state;
+      if (std::isnan(a)) return {};
+      return std::min(a * ${power_limit_nominal_volts}, (float) ${battery_power_limit_max});
+    set_action:
+      - script.execute:
+          id: write_battery_power_limit
+          discharge: false
+          watts: !lambda 'return x;'
+
+  - platform: template
+    name: "Battery Discharge Power Limit"
+    id: DischargePowerLimitW
+    icon: "mdi:battery-arrow-down"
+    unit_of_measurement: "W"
+    device_class: power
+    mode: box
+    min_value: 0
+    max_value: ${battery_power_limit_max}
+    step: 1
+    update_interval: 10s
+    lambda: |-
+      const float a = id(DischgCurr).state;
+      if (std::isnan(a)) return {};
+      return std::min(a * ${power_limit_nominal_volts}, (float) ${battery_power_limit_max});
+    set_action:
+      - script.execute:
+          id: write_battery_power_limit
+          discharge: true
+          watts: !lambda 'return x;'
