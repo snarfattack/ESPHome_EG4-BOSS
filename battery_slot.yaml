@@ -16,7 +16,7 @@ interval:
   - interval: ${battery_refresh}
     then:
       - lambda: |-
-          static_assert(${slot} >= 1 && ${slot} <= 16, "battery slot must be 1-16");
+          static_assert(${slot} >= 1 && ${slot} <= 64, "battery slot must be 1-64");
           const int idx = ${slot} - 1;  // cache is indexed by pack address
           const bool fresh = !id(bat_serial)[idx].empty() && (millis() - id(bat_seen_ms)[idx]) < ${battery_stale}UL;
           if (!fresh) {
@@ -52,6 +52,10 @@ interval:
           id(bat${slot}_cell_volt_max).publish_state(r[14] * 0.001f);
           id(bat${slot}_cell_volt_min).publish_state(r[15] * 0.001f);
           id(bat${slot}_cell_volt_delta).publish_state(((int) r[14] - (int) r[15]) * 0.001f);
+          // Undocumented words, published raw as hex for history (likely fault / warning / status).
+          id(bat${slot}_fault).publish_state(str_sprintf("0x%04X", r[0]));
+          id(bat${slot}_warning).publish_state(str_sprintf("0x%04X", r[1]));
+          id(bat${slot}_status).publish_state(str_sprintf("0x%04X", r[2]));
           id(bat${slot}_cells).publish_state(str_sprintf("Temp min #%u, max #%u; Volt min #%u, max #%u",
                                              r[16] >> 8, r[16] & 0xFF, r[17] >> 8, r[17] & 0xFF));
 
@@ -222,5 +226,29 @@ text_sensor:
     name: "Extreme Cells"
     id: bat${slot}_cells
     icon: "mdi:grid"
+    entity_category: diagnostic
+    update_interval: never
+  # Undocumented block registers, kept raw so HA records every change (and alarms
+  # show up in the Activity log). Best guesses from the block layout:
+  # offset 0 = BMS fault code, 1 = BMS warning code, 2 = status flags.
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Fault Code (raw)"
+    id: bat${slot}_fault
+    icon: "mdi:alert-octagon-outline"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Warning Code (raw)"
+    id: bat${slot}_warning
+    icon: "mdi:alert-outline"
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: battery_dev_${slot}
+    name: "Status Flags (raw)"
+    id: bat${slot}_status
+    icon: "mdi:flag-outline"
     entity_category: diagnostic
     update_interval: never
