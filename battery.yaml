@@ -1,348 +1,114 @@
-# this is a work in progress... starting to see how to talk to the battery.
-# so far, can only query 4 batteries at once, before getting Modbus errors.
-# then between the queries, all the values get blanked. So there will need 
-#  to be some type of data collection from the modbus, and transfer to another 
-#  system to process battery content to them manage the entities values.
+# Per-battery (BMS) data for EG4/LuxPower batteries, read from input registers 5000+.
+#
+# How the inverter exposes batteries:
+#   - Registers 5000-5119 hold up to 4 battery blocks of 30 registers each.
+#   - Each block carries its battery's serial number, so a block is identified by serial,
+#     not by its position. With more than 4 batteries the inverter returns a different set
+#     of 4 on successive reads (the LuxPower HA integration relies on the same behaviour),
+#     so data is cached per serial and filled in over several reads.
+#   - Blank blocks (no serial) are skipped, keeping the last good data for that battery.
+#
+# Layout of one 30-register block (offsets):
+#    3 capacity (Ah)          5 max charge current (0.1 A)   6 max discharge current (0.1 A)
+#    8 voltage (0.01 V)       9 current (0.1 A, signed)      10 SOH (high byte) / SOC (low byte)
+#   11 cycle count           12 max cell temp (0.1 C)        13 min cell temp (0.1 C)
+#   14 max cell volt (mV)    15 min cell volt (mV)           16 cell no. min temp (hi) / max temp (lo)
+#   17 cell no. min volt (hi) / max volt (lo)                18 firmware (major hi / minor lo)
+#   19-25 serial number (14 ASCII bytes)
+#
+# Usage: include this file once, then battery_slot.yaml once per battery with vars
+# slot: 1..N (and optionally serial: "..." to pin a slot to a specific battery).
 
-sensor:
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5000"
-    id: Bat05000
-    register_type: read
-    address: 5000
-    value_type: U_WORD
+substitutions:
+  battery_refresh: 10s     # how often to read the 5000-5119 block
+  battery_stale: "300000"  # ms without data before a battery's sensors go unavailable
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5001"
-    id: Bat05001
-    register_type: read
-    address: 5001
-    value_type: U_WORD
+modbus_controller:
+  - id: inv_bat
+    address: 1
+    modbus_id: mb
+    update_interval: ${battery_refresh}
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5002"
-    id: Bat05002
-    register_type: read
-    address: 5002
-    value_type: U_WORD
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5003 - Capacity"
-    id: Bat0Capacity
-    register_type: read
-    address: 5003
-    unit_of_measurement: Ah
-    value_type: U_WORD
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5004 - Recommended Charge Voltage"
-    id: Bat0RecChargeVoltage
-    register_type: read
-    address: 5004
-    value_type: U_WORD
-    unit_of_measurement: "V"
-    device_class: voltage
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5005 - Max Charge Current"
-    id: Bat0MaxChargeCurrent
-    register_type: read
-    address: 5005
-    value_type: U_WORD
-    unit_of_measurement: "A"
-    device_class: current
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5006 - Max Discharge Current"
-    id: Bat0MaxDischargeCurrent
-    register_type: read
-    address: 5006
-    value_type: U_WORD    
-    unit_of_measurement: "A"
-    device_class: current
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5007 - Recommended Discharge Cut-off Voltage"
-    id: Bat0RecDischargeCutoff
-    register_type: read
-    address: 5007
-    value_type: U_WORD    
-    unit_of_measurement: "V"
-    device_class: voltage
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5008 - Voltage"
-    id: Bat0Voltage
-    register_type: read
-    address: 5008
-    value_type: U_WORD    
-    unit_of_measurement: "V"
-    device_class: voltage
-    filters: 
-      - multiply: 0.01
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5009 - Current"
-    id: Bat0Current
-    register_type: read
-    address: 5009
-    value_type: S_WORD    
-    unit_of_measurement: "A"
-    device_class: current
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5010 - SOC"
-    id: Bat05010SOC
-    register_type: read
-    address: 5010
-    value_type: U_WORD    
-    lambda: |-
-      // Extract values from the packed 0xHHLL word
-      int raw = int(x);
-      return raw & 0xFF;  
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5010 - SOH"
-    id: Bat05010SOH
-    register_type: read
-    address: 5010
-    value_type: U_WORD  
-    lambda: |-
-      // Extract values from the packed 0xHHLL word
-      int raw = int(x);
-      return (raw >> 8) & 0xFF; // Upper 8 bits (HH)
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5011"
-    id: Bat05011
-    register_type: read
-    address: 5011
-    value_type: U_WORD    
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5012 - Cell Temp Max"
-    id: Bat05012
-    register_type: read
-    address: 5012
-    value_type: U_WORD 
-    unit_of_measurement: "C"
-    device_class: temperature
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5013 - Cell Temp Min"
-    id: Bat05013
-    register_type: read
-    address: 5013
-    value_type: U_WORD    
-    unit_of_measurement: "C"
-    device_class: temperature
-    filters: 
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5014 - Cell Voltage Max"
-    id: Bat05014
-    register_type: read
-    address: 5014
-    value_type: U_WORD    
-    unit_of_measurement: "V"
-    device_class: voltage
-    filters: 
-      - multiply: 0.001
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5015 - Cell Voltage Min"
-    id: Bat05015
-    register_type: read
-    address: 5015
-    value_type: U_WORD    
-    unit_of_measurement: "V"
-    device_class: voltage
-    filters: 
-      - multiply: 0.001
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5016 - Cell with min temp"
-    id: Bat05016min
-    register_type: read
-    address: 5016
-    value_type: U_WORD  
-    lambda: |-
-      int raw = int(x);
-      return (raw >> 8) & 0xff;
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5016 - Cell with max temp"
-    id: Bat05016max
-    register_type: read
-    address: 5016
-    value_type: U_WORD    
-    lambda: |-
-      int raw = int(x);
-      return raw & 0xff;
-  
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5017 - Cell with min volt"
-    id: Bat05017min
-    register_type: read
-    address: 5017
-    value_type: U_WORD  
-    lambda: |-
-      int raw = int(x);
-      return (raw >> 8) & 0xff;
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5017 - Cell with max volt"
-    id: Bat05017max
-    register_type: read
-    address: 5017
-    value_type: U_WORD    
-    lambda: |-
-      int raw = int(x);
-      return raw & 0xff;
-
-
+globals:
+  # Cache, indexed in the order batteries are first seen (max 16).
+  - id: bat_regs
+    type: std::array<std::array<uint16_t, 30>, 16>
+    restore_value: false
+  - id: bat_serial
+    type: std::array<std::string, 16>
+    restore_value: false
+  - id: bat_seen_ms
+    type: std::array<uint32_t, 16>
+    restore_value: false
+  - id: bat_known
+    type: int
+    restore_value: false
+    initial_value: '0'
 
 text_sensor:
+  # Reads the whole 120-register battery area in one request and fills the cache.
+  # State = serials returned by the last read (useful while working out the rotation).
   - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5018 - Firmware Version"
-    id: Bat05018
+    modbus_controller_id: inv_bat
+    name: "Battery Blocks Last Read"
+    id: bat_blocks_last_read
+    entity_category: diagnostic
     register_type: read
-    address: 5018
-    raw_encode: HEXBYTES 
+    address: 5000
+    response_size: 240
+    raw_encode: NONE
     lambda: |-
-      // 1. Convert the raw bytes (x) into a 16-bit integer (val)
-      uint16_t val = modbus::helpers::word_from_hex_str(x, 0);
-      
-      // 2. Format as "HighByte.LowByte" with padding (e.g., 1.05)
-      return str_sprintf("%u.%02u", (val >> 8), (val & 0xFF));
+      const size_t base = item->offset;
+      std::string seen;
+      for (int b = 0; b < 4; b++) {
+        const size_t o = base + b * 60;
+        if (o + 60 > data.size()) break;
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 0 5019 - Serial Number"
-    address: 5019
-    register_type: read
-    response_size: 14
-    raw_encode: NONE 
-    lambda: |-
-      std::string serial = "";
-      // item->offset is the starting point in the 'data' vector for THIS sensor
-      size_t start = item->offset;
-      
-      // Ensure we don't read past the end of the data vector
-      for (int i = 0; i < 14 && (start + i + 1) < data.size(); i += 2) {
-          // Swap logic: Read High Byte then Low Byte (standard "swapped" string)
-          // Adjust order here if your specific device is different
-          char high_byte = (char)data[start + i + 1];
-          char low_byte = (char)data[start + i];
-          
-          if (high_byte >= 32 && high_byte <= 126) serial += high_byte;
-          if (low_byte >= 32 && low_byte <= 126) serial += low_byte;
-      }
-      return serial;
+        // Serial: registers 19-25, two ASCII bytes per register, low byte first
+        // (same order as the inverter serial number sensor).
+        std::string serial;
+        for (int i = 0; i < 14; i += 2) {
+          char c1 = (char) data[o + 38 + i + 1];
+          char c2 = (char) data[o + 38 + i];
+          if (c1 >= 32 && c1 <= 126) serial += c1;
+          if (c2 >= 32 && c2 <= 126) serial += c2;
+        }
+        if (serial.empty()) {
+          ESP_LOGD("battery", "block %d: empty", b);
+          continue;
+        }
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 1 5019 - Serial Number"
-    address: 5049
-    register_type: read
-    response_size: 14
-    raw_encode: NONE 
-    lambda: |-
-      std::string serial = "";
-      // item->offset is the starting point in the 'data' vector for THIS sensor
-      size_t start = item->offset;
-      
-      // Ensure we don't read past the end of the data vector
-      for (int i = 0; i < 14 && (start + i + 1) < data.size(); i += 2) {
-          // Swap logic: Read High Byte then Low Byte (standard "swapped" string)
-          // Adjust order here if your specific device is different
-          char high_byte = (char)data[start + i + 1];
-          char low_byte = (char)data[start + i];
-          
-          if (high_byte >= 32 && high_byte <= 126) serial += high_byte;
-          if (low_byte >= 32 && low_byte <= 126) serial += low_byte;
-      }
-      return serial;
+        int idx = -1;
+        for (int k = 0; k < id(bat_known); k++) {
+          if (id(bat_serial)[k] == serial) { idx = k; break; }
+        }
+        if (idx < 0) {
+          if (id(bat_known) >= 16) { ESP_LOGW("battery", "more than 16 batteries, %s ignored", serial.c_str()); continue; }
+          idx = id(bat_known)++;
+          id(bat_serial)[idx] = serial;
+          ESP_LOGI("battery", "new battery %s -> index %d", serial.c_str(), idx);
+        }
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 2 5019 - Serial Number"
-    address: 5079
-    register_type: read
-    response_size: 14
-    raw_encode: NONE 
-    lambda: |-
-      std::string serial = "";
-      // item->offset is the starting point in the 'data' vector for THIS sensor
-      size_t start = item->offset;
-      
-      // Ensure we don't read past the end of the data vector
-      for (int i = 0; i < 14 && (start + i + 1) < data.size(); i += 2) {
-          // Swap logic: Read High Byte then Low Byte (standard "swapped" string)
-          // Adjust order here if your specific device is different
-          char high_byte = (char)data[start + i + 1];
-          char low_byte = (char)data[start + i];
-          
-          if (high_byte >= 32 && high_byte <= 126) serial += high_byte;
-          if (low_byte >= 32 && low_byte <= 126) serial += low_byte;
+        for (int r = 0; r < 30; r++) {
+          id(bat_regs)[idx][r] = ((uint16_t) data[o + 2 * r] << 8) | data[o + 2 * r + 1];
+        }
+        id(bat_seen_ms)[idx] = millis();
+
+        ESP_LOGD("battery", "block %d: %s idx %d SOC %u%% %.2f V %.1f A", b, serial.c_str(), idx,
+                 id(bat_regs)[idx][10] & 0xFF, id(bat_regs)[idx][8] * 0.01f,
+                 (int16_t) id(bat_regs)[idx][9] * 0.1f);
+        if (!seen.empty()) seen += ", ";
+        seen += serial;
       }
-      return serial;
-      
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "Battery 3 5019 - Serial Number"
-    address: 5109
-    register_type: read
-    response_size: 14
-    raw_encode: NONE 
-    lambda: |-
-      std::string serial = "";
-      // item->offset is the starting point in the 'data' vector for THIS sensor
-      size_t start = item->offset;
-      
-      // Ensure we don't read past the end of the data vector
-      for (int i = 0; i < 14 && (start + i + 1) < data.size(); i += 2) {
-          // Swap logic: Read High Byte then Low Byte (standard "swapped" string)
-          // Adjust order here if your specific device is different
-          char high_byte = (char)data[start + i + 1];
-          char low_byte = (char)data[start + i];
-          
-          if (high_byte >= 32 && high_byte <= 126) serial += high_byte;
-          if (low_byte >= 32 && low_byte <= 126) serial += low_byte;
-      }
-      return serial;
+      return seen.empty() ? std::string("none") : seen;
+
+sensor:
+  - platform: template
+    name: "Batteries Discovered"
+    id: bat_discovered
+    icon: "mdi:battery-sync"
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    state_class: measurement
+    update_interval: ${battery_refresh}
+    lambda: 'return id(bat_known);'
