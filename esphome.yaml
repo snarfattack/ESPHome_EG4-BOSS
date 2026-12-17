@@ -1,0 +1,41 @@
+#Sample ESPHome Builder config file to use this repo
+
+substitutions:
+  name: flexboss21
+  friendly_name: FlexBOSS21
+  regulatoryRegistersInternal: "false"
+
+logger:
+  level: INFO #VERBOSE INFO DEBUG
+  
+packages:
+  flexboss21:
+    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
+    files:
+      - path: flexboss21.yaml
+    ref: main
+    refresh: 0s
+#  predbathelper:
+#    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
+#    ref: main
+#    refresh: 0s
+#    files:
+#      - path: predbathelper.yaml
+  battery:
+    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
+    ref: main
+    refresh: 0s
+    files:
+      - path: battery.yaml
+      - path: battery_slot.yaml
+        vars:
+          slot: 1
+      - path: battery_slot.yaml
+        vars:
+          slot: 2
+      - path: battery_slot.yaml
+        vars:
+          slot: 3
+      - path: battery_slot.yaml
+        vars:
+          slot: 4
