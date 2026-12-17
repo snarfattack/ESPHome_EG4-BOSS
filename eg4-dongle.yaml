@@ -1,0 +1,157 @@
+# Shared hardware config for the EG4 Ethernet dongle (ESP32-WROOM / ESP32-D0WD-V3, IP101
+# Ethernet, SN65176B RS485), networked over Ethernet only (no WiFi). The WiFi-only dongle
+# (ESP32-C3) uses different pins and isn't covered here.
+# Included by the device files (flexboss21.yaml, gridboss.yaml, ...), which add the entities.
+
+substitutions:
+  readrefresh: 10s      # input registers (live readings)
+  holdingrefresh: 1min  # holding registers (settings; they change outside HA too)
+
+esphome:
+  on_boot:
+    priority: -10
+    then:
+      - logger.log: "Normal boot"
+    
+# Throttle writing parameters to the internal flash memory to reduce ESP memory wear / degradation
+preferences:
+  flash_write_interval: 15min
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+# Enable logging
+logger:
+    level: INFO
+    baud_rate: 0
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: !secret api_key
+  on_client_connected: 
+    then:
+      - switch.turn_on: led_ha_api
+  on_client_disconnected: 
+    then:
+      - switch.turn_off: led_ha_api    
+
+ota:
+  - platform: esphome
+    encryption:  # reuses the api encryption key (ESPHome 2026.9+)
+
+time: # this will push the time from HA to ESPHome, so we can properly parse and display the inverter time from the holding registers
+  - platform: homeassistant
+    id: homeassistant_time
+    
+# Configure UART / RS485
+uart:
+  id: rs485_uart
+  tx_pin: GPIO17
+  rx_pin: GPIO4
+  baud_rate: 19200
+  parity: NONE
+  stop_bits: 1
+    
+# Ethernet Controller
+ethernet:
+  type: IP101
+  id: int_eth
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  power_pin: GPIO5
+  phy_addr: 1
+  clk:
+    pin: GPIO0
+    mode: CLK_OUT
+
+# Configure Modbus (which runs on top of RS485)
+modbus:
+  id: mb
+  uart_id: rs485_uart
+  flow_control_pin:
+    number: GPIO32   # DE + /RE tied together
+    inverted: true
+  # command_throttle on modbus_controller was removed in ESPHome 2026.8.
+  # If the inverter needs a pause between requests, set it here instead:
+  #turnaround_time: 50ms
+
+modbus_controller:
+  - id: inv_read
+    address: 1        # device Modbus address
+    modbus_id: mb
+    update_interval: ${readrefresh}
+
+  - id: inv_hold
+    address: 1
+    modbus_id: mb
+    update_interval: ${holdingrefresh}
+    #offline_skip_updates: 20
+    #max_cmd_retries: 3
+
+button:
+  - platform: template
+    name: "Read Hold Registers"
+    icon: "mdi:refresh"
+    on_press:
+      then:
+        - component.update: inv_hold 
+
+  - platform: template
+    name: "Read Registers"
+    icon: "mdi:refresh"
+    on_press:
+      then:
+        - component.update: inv_read
+
+binary_sensor:
+  - platform: template
+    name: "Ethernet DHCP Active"
+    id: eth_dhcp_status
+    internal: true
+    lambda: |-
+      return id(int_eth).is_connected();
+    on_state:
+      then: 
+        - lambda: |-
+            if (id(eth_dhcp_status).state) {
+              id(led_network).turn_on();
+            } else {
+              id(led_network).turn_off();
+            };
+
+switch:
+  #This is the "cloud" LED, instead of indicating it's connected to EG4, indicate it's connected to HA
+  - platform: gpio
+    name: "HA API LED"
+    id: led_ha_api
+    internal: True
+    pin:
+      number: GPIO13
+      mode: OUTPUT
+      inverted: True
+    restore_mode: ALWAYS_OFF
+
+  #This will indicate it's on the network, has an IP address. This should be regardless of connection via wifi or ethernet
+  - platform: gpio
+    id: led_network
+    internal: True
+    name: "Network LED"
+    pin:
+      number: GPIO15
+      mode: OUTPUT
+      inverted: True
+    restore_mode: ALWAYS_OFF
+
+  #This effectively is the power light. It's always on when plugged into the inverter and the code has at least started
+  - platform: gpio
+    id: led_inv
+    name: "inv LED"
+    internal: True
+    pin:
+      number: GPIO33
+      mode: OUTPUT
+      inverted: True
+    restore_mode: ALWAYS_ON
