@@ -2159,6 +2159,8 @@ sensor:
     reuse_previous_range: true
     name: "Load Power On Grid"
     id: Ploadongrid
+    # Inverter's own load measurement (Pload). Reads 0 when a GridBOSS (MID box) measures the
+    # house load; Load Power is calculated so it works either way.
     register_type: read
     address: 170
     unit_of_measurement: "W"
@@ -2174,14 +2176,21 @@ sensor:
     unit_of_measurement: "W"
     device_class: power
     state_class: measurement
+    accuracy_decimals: 0
     update_interval: 10s  # matches the inv_read poll
     lambda: |-
-      // Energy balance, the same way the LuxPower integration derives home consumption.
-      // Registers 170 (on-grid load) + 24 (EPS) came out as 0 on the FlexBOSS, so they are not used.
-      // Load = grid import - grid export + inverter output - AC charging (rectifier) power
+      // House load, on or off grid, with or without a GridBOSS: an energy balance, the same way
+      // the LuxPower integration derives home consumption.
+      // Load = grid import - grid export + inverter output + EPS output - AC charging (rectifier)
+      // EPS output is only non-zero off grid; it's included so the load doesn't drop to 0 then.
+      // Register 170 (the inverter's own load reading) isn't used: it reads 0 with a GridBOSS.
+      // NOT VERIFIED for parallel inverters: each inverter would add the whole grid import to
+      // only its own output. With several inverters, use the GridBOSS Load Power, or add the
+      // inverters' outputs to one grid reading in HA.
       if (std::isnan(id(Ptouser).state) || std::isnan(id(Ptogrid).state) ||
           std::isnan(id(Pinv).state) || std::isnan(id(Prec).state)) { return NAN; }
-      float load = id(Ptouser).state - id(Ptogrid).state + id(Pinv).state - id(Prec).state;
+      const float eps = std::isnan(id(Peps).state) ? 0 : id(Peps).state;
+      float load = id(Ptouser).state - id(Ptogrid).state + id(Pinv).state + eps - id(Prec).state;
       return load < 0 ? 0 : load;
 
   - platform: modbus_controller
@@ -2189,6 +2198,8 @@ sensor:
     reuse_previous_range: true
     name: "Load Energy On Grid (Today)"
     id: Eload_day
+    # Inverter's own load counter (Eload_day). Like register 170, it reads 0 when a GridBOSS
+    # (MID box) measures the house load; Load Energy is calculated so it works either way.
     register_type: read
     address: 171
     unit_of_measurement: "kWh"
@@ -2210,10 +2221,12 @@ sensor:
     state_class: total_increasing
     update_interval: 10s
     lambda: |-
-      // Same energy balance as Load Power, using today's counters.
+      // Same energy balance as Load Power (and LuxPower's "Home Consumption Today Calculated"),
+      // using today's counters: import - export + inverter + EPS - rectifier.
       if (std::isnan(id(Etouser_day).state) || std::isnan(id(Etogrid_day).state) ||
           std::isnan(id(Einv_day).state) || std::isnan(id(Erec_day).state)) { return NAN; }
-      float e = id(Etouser_day).state - id(Etogrid_day).state + id(Einv_day).state - id(Erec_day).state;
+      const float eps = std::isnan(id(Eeps_day).state) ? 0 : id(Eeps_day).state;
+      float e = id(Etouser_day).state - id(Etogrid_day).state + id(Einv_day).state + eps - id(Erec_day).state;
       return e < 0 ? 0 : e;
       
   - platform: modbus_controller
@@ -2221,6 +2234,7 @@ sensor:
     reuse_previous_range: true
     name: "Load Energy On Grid (Total)"
     id: Eload_all
+    # Inverter's own lifetime load counter (Eload_all); see Load Energy On Grid (Today).
     register_type: read
     address: 172
     unit_of_measurement: "kWh"
@@ -2242,10 +2256,12 @@ sensor:
     state_class: total_increasing
     update_interval: 60s
     lambda: |-
-      // Same energy balance as Load Power, using lifetime counters.
+      // Same energy balance as Load Power (and LuxPower's "Home Consumption Total Calculated"),
+      // using lifetime counters: import - export + inverter + EPS - rectifier.
       if (std::isnan(id(Etouser_all).state) || std::isnan(id(Etogrid_all).state) ||
           std::isnan(id(Einv_all).state) || std::isnan(id(Erec_all).state)) { return NAN; }
-      float e = id(Etouser_all).state - id(Etogrid_all).state + id(Einv_all).state - id(Erec_all).state;
+      const float eps = std::isnan(id(Eeps_all).state) ? 0 : id(Eeps_all).state;
+      float e = id(Etouser_all).state - id(Etogrid_all).state + id(Einv_all).state + eps - id(Erec_all).state;
       return e < 0 ? 0 : e;
       
   - platform: modbus_controller
