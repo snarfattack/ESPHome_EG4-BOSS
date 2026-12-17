@@ -367,6 +367,7 @@ sensor:
     register_type: read
     address: 6
     value_type: U_WORD
+    accuracy_decimals: 0
     entity_category: diagnostic
 
   - platform: modbus_controller
