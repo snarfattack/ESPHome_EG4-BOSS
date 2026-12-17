@@ -1,3 +1,5 @@
+#Sample ESPHome Builder config file to use this repo
+
 substitutions:
   name: gridboss
   friendly_name: GridBOSS
