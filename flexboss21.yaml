@@ -362,17 +362,6 @@ sensor:
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Internal Fault"
-    id: FaultInternal
-    register_type: read
-    address: 6
-    value_type: U_WORD
-    accuracy_decimals: 0
-    entity_category: diagnostic
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
     name: "PV1 Power"
     id: Ppv1
     register_type: read
@@ -2696,6 +2685,22 @@ text_sensor:
   - platform: template
     name: "Auto Test Trip Value"
     id: uwAutoTestTripValue      
+
+  # Raw internal fault register, shown in hex like Fault Code / Warning Code (meaning unknown).
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Internal Fault"
+    id: FaultInternal
+    register_type: read
+    address: 6
+    response_size: 2
+    entity_category: diagnostic
+    icon: mdi:alert
+    lambda: |-
+      char result[8];
+      sprintf(result, "%02X%02X", data[item->offset + 0], data[item->offset + 1]);
+      return {result};
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
