@@ -2,10 +2,10 @@
 #
 # How the inverter exposes batteries:
 #   - Registers 5000-5119 hold up to 4 battery blocks of 30 registers each.
-#   - Each block carries the pack's address (register 26, high byte), so a block is
+#   - Each block carries the battery's address (register 26, high byte), so a block is
 #     identified by that, not by its position. With more than 4 batteries the inverter returns a different set
 #     of 4 on successive reads (the LuxPower HA integration relies on the same behaviour),
-#     so data is cached per pack address and filled in over several reads.
+#     so data is cached per battery address and filled in over several reads.
 #   - Blank blocks (no serial) are skipped, keeping the last good data for that battery.
 #
 # Layout of one 30-register block (offsets):
@@ -15,14 +15,14 @@
 #   14 max cell volt (mV)    15 min cell volt (mV)           16 cell no. min temp (hi) / max temp (lo)
 #   17 cell no. min volt (hi) / max volt (lo)                18 firmware (major hi / minor lo)
 #    4 recommended charge voltage (0.1 V)   7 recommended discharge cut-off voltage (0.1 V)
-#   19-25 BMS name string (14 ASCII bytes), e.g. "Battery_ID_09" on EG4 packs
-#   26 high byte: pack address, 0-based (Battery_ID_09 -> 8). Used as the cache index.
+#   19-25 BMS name string (14 ASCII bytes), e.g. "Battery_ID_09" on EG4 batteries
+#   26 high byte: battery address, 0-based (Battery_ID_09 -> 8). Used as the cache index.
 #
 # Only active when the inverter's battery type is Lithium with brand "1: EG4 Advanced"
 # (holding register 0). Other battery types/brands don't populate this block.
 #
 # Usage: include this file once, then battery_slot.yaml once per battery with vars
-# slot: 1..N. Slot N is always the pack with address N (Battery_ID_0N on the EG4 portal).
+# slot: 1..N. Slot N is always the battery with address N (Battery_ID_0N on the EG4 portal).
 
 substitutions:
   battery_refresh: 10s     # how often to read the 5000-5119 block
@@ -53,7 +53,7 @@ interval:
               return eg4_advanced;
           then:
             - component.update: inv_bat
-      # Bank-level spreads from the cache (packs seen within battery_stale).
+      # Bank-level deltas from the cache (batteries seen within battery_stale).
       - lambda: |-
           int n = 0;
           float vmin = 1e9, vmax = -1e9, cmin = 1e9, cmax = -1e9, tmin = 1e9, tmax = -1e9, dmax = 0;
@@ -86,7 +86,7 @@ interval:
           id(bank_cell_temp_spread).publish_state(tmax - tmin);
 
 globals:
-  # Cache, indexed by pack address (0-based, max 64: EG4 packs support addresses 1-64).
+  # Cache, indexed by battery address (0-based, max 64: EG4 batteries support addresses 1-64).
   - id: bat_regs
     type: std::array<std::array<uint16_t, 30>, 64>
     restore_value: false
@@ -97,7 +97,7 @@ globals:
     type: std::array<uint32_t, 64>
     restore_value: false
   - id: bat_known
-    type: int  # number of distinct packs seen since boot
+    type: int  # number of distinct batteries seen since boot
     restore_value: false
     initial_value: '0'
 
@@ -134,7 +134,7 @@ text_sensor:
           continue;
         }
 
-        // Pack address: high byte of register 26 (0-based).
+        // Battery address: high byte of register 26 (0-based).
         const uint16_t r26 = ((uint16_t) data[o + 52] << 8) | data[o + 53];
         const int idx = r26 >> 8;
         if (idx < 0 || idx >= 64) {
@@ -160,7 +160,7 @@ text_sensor:
 
 sensor:
   - platform: template
-    name: "Batteries Discovered"
+    name: "Battery Bank Batteries Discovered"
     id: bat_discovered
     icon: "mdi:battery-sync"
     entity_category: diagnostic
@@ -169,16 +169,16 @@ sensor:
     update_interval: ${battery_refresh}
     lambda: 'return id(bat_known);'
 
-  # Bank-level spreads across all packs with fresh data (computed every battery_refresh).
+  # Bank-level deltas across all batteries with fresh data (computed every battery_refresh).
   - platform: template
-    name: "Battery Packs Reporting"
+    name: "Battery Bank Batteries Reporting"
     id: bank_packs_reporting
     icon: "mdi:battery-sync-outline"
     accuracy_decimals: 0
     state_class: measurement
     update_interval: never
   - platform: template
-    name: "Battery Bank Voltage Spread"
+    name: "Battery Bank Voltage Delta"
     id: bank_pack_volt_spread
     icon: "mdi:arrow-expand-vertical"
     unit_of_measurement: "V"
@@ -187,7 +187,7 @@ sensor:
     accuracy_decimals: 2
     update_interval: never
   - platform: template
-    name: "Battery Cell Voltage Spread"
+    name: "Battery Bank Cell Voltage Delta"
     id: bank_cell_volt_spread
     icon: "mdi:arrow-expand-vertical"
     unit_of_measurement: "V"
@@ -196,7 +196,7 @@ sensor:
     accuracy_decimals: 3
     update_interval: never
   - platform: template
-    name: "Battery Largest Pack Cell Delta"
+    name: "Battery Bank Max Cell Voltage Delta"
     id: bank_max_pack_cell_delta
     icon: "mdi:battery-alert-variant-outline"
     unit_of_measurement: "V"
@@ -205,7 +205,7 @@ sensor:
     accuracy_decimals: 3
     update_interval: never
   - platform: template
-    name: "Battery SOC Spread"
+    name: "Battery Bank SOC Delta"
     id: bank_soc_spread
     icon: "mdi:arrow-expand-vertical"
     unit_of_measurement: "%"
@@ -213,11 +213,11 @@ sensor:
     accuracy_decimals: 0
     update_interval: never
   - platform: template
-    name: "Battery Cell Temperature Spread"
+    name: "Battery Bank Cell Temperature Delta"
     id: bank_cell_temp_spread
     icon: "mdi:thermometer-lines"
     # A temperature difference, not a temperature: no device_class, so HA doesn't convert it
-    # like an absolute reading (a 3 C spread was being shown as 37.4 F).
+    # like an absolute reading (a 3 C delta was being shown as 37.4 F).
     unit_of_measurement: "°C"
     state_class: measurement
     accuracy_decimals: 1
