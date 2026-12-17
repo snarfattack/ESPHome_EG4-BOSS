@@ -39,3 +39,10 @@ packages:
       - path: battery_slot.yaml
         vars:
           slot: 4
+
+esp32:
+  framework:
+    advanced:
+      flash_chip: generic
+      minimum_chip_revision: "3.1"
+      sram1_as_iram: true
