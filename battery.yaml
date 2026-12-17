@@ -106,19 +106,19 @@ globals:
 
 text_sensor:
   # Reads the whole 120-register battery area in one request and fills the cache.
-  # State = serials returned by the last read (useful while working out the rotation).
+  # Internal only: it isn't sent to HA (it changed on every read and flooded the logbook);
+  # the per-battery sensors carry the data.
   - platform: modbus_controller
     modbus_controller_id: inv_bat
-    name: "Battery Blocks Last Read"
-    id: bat_blocks_last_read
-    entity_category: diagnostic
+    name: "Battery Blocks Reader"
+    id: bat_blocks_reader
+    internal: true
     register_type: read
     address: 5000
     response_size: 240
     raw_encode: NONE
     lambda: |-
       const size_t base = item->offset;
-      std::string seen;
       for (int b = 0; b < 4; b++) {
         const size_t o = base + b * 60;
         if (o + 60 > data.size()) break;
@@ -158,10 +158,8 @@ text_sensor:
         ESP_LOGV("battery", "block %d: %s idx %d SOC %u%% %.2f V %.1f A", b, serial.c_str(), idx,
                  id(bat_regs)[idx][10] & 0xFF, id(bat_regs)[idx][8] * 0.01f,
                  (int16_t) id(bat_regs)[idx][9] * 0.1f);
-        if (!seen.empty()) seen += ", ";
-        seen += serial;
       }
-      return seen.empty() ? std::string("none") : seen;
+      return {};
 
   - platform: template
     name: "Battery Pack Voltage Extremes"
