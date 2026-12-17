@@ -6,6 +6,8 @@
 substitutions:
   readrefresh: 10s      # input registers (live readings)
   holdingrefresh: 1min  # holding registers (settings; they change outside HA too)
+  rmw_settle: 2s        # wait after forcing a holding-register read before a read-modify-write
+  clock_max_drift: "60" # seconds; auto-sync the device clock when it is off by more than this
 
 esphome:
   on_boot:
@@ -42,7 +44,7 @@ ota:
   - platform: esphome
     encryption:  # reuses the api encryption key (ESPHome 2026.9+)
 
-time: # this will push the time from HA to ESPHome, so we can properly parse and display the inverter time from the holding registers
+time: # this will push the time from HA to ESPHome, so we can properly parse and sync the device clock (holding registers 12-14)
   - platform: homeassistant
     id: homeassistant_time
     
@@ -75,7 +77,7 @@ modbus:
     number: GPIO32   # DE + /RE tied together
     inverted: true
   # command_throttle on modbus_controller was removed in ESPHome 2026.8.
-  # If the inverter needs a pause between requests, set it here instead:
+  # If the device needs a pause between requests, set it here instead:
   #turnaround_time: 50ms
 
 modbus_controller:
@@ -91,7 +93,65 @@ modbus_controller:
     #offline_skip_updates: 20
     #max_cmd_retries: 3
 
+globals:
+  - id: clock_last_sync
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+script:
+  # Writes HA's local time into the device clock (holding registers 12-14, same on the FlexBOSS
+  # and GridBOSS). The device runs its schedules (AC charge, forced discharge, smart port windows)
+  # on this clock, so a DST change or drift shifts every window. Called by the Sync button and
+  # automatically from the clock read when the drift exceeds clock_max_drift.
+  - id: sync_device_clock
+    mode: single
+    then:
+      - if:
+          condition:
+            lambda: 'return id(homeassistant_time).now().is_valid();'
+          then:
+            # One FC 0x10 write of registers 12-14 so the clock is set as a single update.
+            # Register layout (high byte / low byte): 12 = month / year-2000,
+            # 13 = hour / day, 14 = second / minute.
+            - modbus_client.write_multiple_registers:
+                modbus_id: mb
+                address: 1
+                start_address: 12
+                values: !lambda |-
+                  ESPTime n = id(homeassistant_time).now();
+                  ESP_LOGI("clock", "Setting device clock to %04d-%02d-%02d %02d:%02d:%02d",
+                           n.year, n.month, n.day_of_month, n.hour, n.minute, n.second);
+                  return std::vector<uint16_t>{
+                    (uint16_t) ((n.month << 8) | ((n.year - 2000) & 0xFF)),
+                    (uint16_t) ((n.hour << 8) | n.day_of_month),
+                    (uint16_t) ((n.second << 8) | n.minute)};
+                on_response:
+                  - logger.log: "Clock write acknowledged"
+                on_error:
+                  - logger.log:
+                      level: WARN
+                      format: "Clock write rejected by the device"
+                on_not_sent:
+                  - logger.log:
+                      level: WARN
+                      format: "Clock write not sent (bus busy or duplicate)"
+            - lambda: 'id(clock_last_sync) = millis();'
+            - delay: 5s
+            - component.update: inv_hold
+          else:
+            - logger.log:
+                level: WARN
+                format: "sync_device_clock: HA time not synced yet, skipped"
+
 button:
+  - platform: template
+    name: "Sync Time"
+    icon: "mdi:clock-check-outline"
+    entity_category: config
+    on_press:
+      - script.execute: sync_device_clock
+
   - platform: template
     name: "Read Hold Registers"
     icon: "mdi:refresh"
@@ -122,7 +182,86 @@ binary_sensor:
               id(led_network).turn_off();
             };
 
+sensor:
+  # Device clock minus HA time, in seconds. Near 0 normally; about +/-3600 right after a DST
+  # change until auto-sync corrects it. Published from the clock read.
+  - platform: template
+    name: "Clock Drift"
+    id: device_clock_drift
+    icon: "mdi:clock-alert-outline"
+    unit_of_measurement: "s"
+    device_class: duration
+    state_class: measurement
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+
+text_sensor:
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Clock Time"
+    id: device_time
+    device_class: timestamp
+    # Internal: a changing timestamp is logged in HA's Activity on every read. HA gets
+    # "Clock Drift" instead (has a unit, so it stays out of Activity).
+    internal: true
+    register_type: holding
+    address: 12
+    response_size: 6
+    entity_category: diagnostic
+    raw_encode: HEXBYTES
+    lambda: |-
+      // Extract minutes and hours hex strings
+      std::string hex_month_str = x.substr(0, 2); // First two characters
+      std::string hex_year_str = x.substr(2, 2);  // Last two characters
+      std::string hex_hours_str = x.substr(4, 2); // First two characters
+      std::string hex_day_str = x.substr(6, 2);   // Last two characters
+      std::string hex_seconds_str = x.substr(8, 2); // First two characters
+      std::string hex_minutes_str = x.substr(10, 2); // Last two characters
+      
+      // Convert hex strings to decimal integers
+      int year = std::stoi(hex_year_str, nullptr, 16);
+      int month = std::stoi(hex_month_str, nullptr, 16);
+      int day = std::stoi(hex_day_str, nullptr, 16);
+      int hours = std::stoi(hex_hours_str, nullptr, 16);
+      int minutes = std::stoi(hex_minutes_str, nullptr, 16);
+      int seconds = std::stoi(hex_seconds_str, nullptr, 16);
+
+      // The device clock is local wall time with no zone. Interpret it in the ESP's time zone
+      // (synced from HA via homeassistant_time), convert to an absolute time, and publish it in
+      // UTC so HA's timestamp device class shows the correct moment in any time zone.
+      ESPTime now = id(homeassistant_time).now();
+      if (!now.is_valid()) return {};  // no time sync yet: skip rather than publish a wrong zone
+      ESPTime t = now;
+      t.year = 2000 + year;
+      t.month = month;
+      t.day_of_month = day;
+      t.hour = hours;
+      t.minute = minutes;
+      t.second = seconds;
+      t.recalc_timestamp_local();
+
+      // Auto-sync: correct a DST change or clock drift, at most once every 10 minutes.
+      int32_t drift = (int32_t) (t.timestamp - now.timestamp);
+      id(device_clock_drift).publish_state(drift);
+      if (id(clock_auto_sync).state && abs(drift) > ${clock_max_drift} &&
+          (id(clock_last_sync) == 0 || millis() - id(clock_last_sync) > 600000)) {
+        ESP_LOGW("clock", "Device clock off by %d s, syncing from HA", (int) drift);
+        id(sync_device_clock).execute();
+      }
+
+      return ESPTime::from_epoch_utc(t.timestamp).strftime("%Y-%m-%dT%H:%M:%S+00:00");
+
 switch:
+  - platform: template
+    name: "Auto Sync Time"
+    id: clock_auto_sync
+    icon: "mdi:clock-check-outline"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
   #This is the "cloud" LED, instead of indicating it's connected to EG4, indicate it's connected to HA
   - platform: gpio
     name: "HA API LED"
@@ -145,7 +284,7 @@ switch:
       inverted: True
     restore_mode: ALWAYS_OFF
 
-  #This effectively is the power light. It's always on when plugged into the inverter and the code has at least started
+  #This effectively is the power light. It's always on when plugged into the device and the code has at least started
   - platform: gpio
     id: led_inv
     name: "inv LED"
