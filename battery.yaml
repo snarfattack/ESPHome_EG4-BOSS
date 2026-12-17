@@ -57,14 +57,14 @@ interval:
       - lambda: |-
           int n = 0;
           float vmin = 1e9, vmax = -1e9, cmin = 1e9, cmax = -1e9, tmin = 1e9, tmax = -1e9, dmax = 0;
-          int smin = 1000, smax = -1, imin = -1, imax = -1;
+          int smin = 1000, smax = -1;
           for (int k = 0; k < 64; k++) {
             if (id(bat_serial)[k].empty() || (millis() - id(bat_seen_ms)[k]) >= ${battery_stale}UL) continue;
             const auto &r = id(bat_regs)[k];
             const float v = r[8] * 0.01f;
             n++;
-            if (v < vmin) { vmin = v; imin = k; }
-            if (v > vmax) { vmax = v; imax = k; }
+            vmin = std::min(vmin, v);
+            vmax = std::max(vmax, v);
             cmax = std::max(cmax, r[14] * 0.001f);
             cmin = std::min(cmin, r[15] * 0.001f);
             dmax = std::max(dmax, ((int) r[14] - (int) r[15]) * 0.001f);
@@ -84,9 +84,6 @@ interval:
           id(bank_max_pack_cell_delta).publish_state(dmax);
           id(bank_soc_spread).publish_state(smax - smin);
           id(bank_cell_temp_spread).publish_state(tmax - tmin);
-          // Pack numbers only (no voltages), so it changes rarely and doesn't flood Activity.
-          const std::string ext = str_sprintf("Highest: Battery %d, Lowest: Battery %d", imax + 1, imin + 1);
-          if (id(bank_pack_volt_extremes).state != ext) id(bank_pack_volt_extremes).publish_state(ext);
 
 globals:
   # Cache, indexed by pack address (0-based, max 64: EG4 packs support addresses 1-64).
@@ -160,13 +157,6 @@ text_sensor:
                  (int16_t) id(bat_regs)[idx][9] * 0.1f);
       }
       return {};
-
-  - platform: template
-    name: "Battery Pack Voltage Extremes"
-    id: bank_pack_volt_extremes
-    icon: "mdi:battery-arrow-up-outline"
-    entity_category: diagnostic
-    update_interval: never
 
 sensor:
   - platform: template
