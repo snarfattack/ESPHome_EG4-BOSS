@@ -357,88 +357,8 @@ binary_sensor:
     entity_category: diagnostic
     #Published from Sensor, register 77
     
-  # AFCI flag bits from register 144. Bit meanings are unconfirmed on this firmware (EG4 does not show
-  # AFCI alarms), so these are raw diagnostic bits, not problem sensors.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Arc Alarm CH1"
-    id: AFCIFlag_ArcAlarmCH1
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x01
+  # IR 144 AFCI bit sensors removed: on FAAB firmware IR 144 holds two limit-reason codes (see sensor: IR 140-152).
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Arc Alarm CH2"
-    id: AFCIFlag_ArcAlarmCH2
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x02
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Arc Alarm CH3"
-    id: AFCIFlag_ArcAlarmCH3
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x04
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Arc Alarm CH4"
-    id: AFCIFlag_ArcAlarmCH4
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x08
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Self Test Result CH1"
-    id: AFCIFlag_SelfTestResultCH1
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x10
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Self Test Result CH2"
-    id: AFCIFlag_SelfTestResultCH2
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x20
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Self Test Result CH3"
-    id: AFCIFlag_SelfTestResultCH3
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x40
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Self Test Result CH4"
-    id: AFCIFlag_SelfTestResultCH4
-    entity_category: diagnostic
-    register_type: read
-    address: 144
-    bitmask: 0x80
-    
 sensor:
   # Inverter clock minus HA time, in seconds. Near 0 normally; about +/-3600 right after a DST
   # change until auto-sync corrects it. Published from the Inverter Time read.
@@ -656,7 +576,8 @@ sensor:
     filters: 
       - multiply: 0.1
 
-    # this is Phase S grid voltage
+    # this is Phase S grid voltage per the Modbus PDF. On FAAB firmware (lxp-firmware, 18kPV) IR 13 is not a voltage:
+    # the low byte is the LCD's no-discharge / no-charge reason code. Disabled; not used on split-phase.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -673,7 +594,8 @@ sensor:
     filters: 
       - multiply: 0.1
 
-    # this is Phase T grid voltage
+    # this is Phase T grid voltage per the Modbus PDF. On FAAB firmware (lxp-firmware, 18kPV) IR 14 is a count of
+    # grid on/off switches (LCD "OCP/Grid OnOff Cnt", next to IR 67). Disabled; not used on split-phase.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -1247,6 +1169,8 @@ sensor:
     filters:
       - multiply: 0.1
     
+  # IR 64-66 on FAAB firmware (lxp-firmware, 18kPV LCD Data > Other): IR 64 = T0, the low-voltage (BDC) board,
+  # not an "internal ring"; IR 65 = T1, transformer; IR 66 = T2, inverter board. Whole °C, signed.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -1283,17 +1207,23 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     
+  # IR 67 is not a battery temperature on FAAB firmware. lxp-firmware traces it on the 18kPV (FAAB-1Bxx)
+  # to the DSP's hardware over-current (cycle-by-cycle) trip counter, shown on the LCD as
+  # "OCP/Grid OnOff Cnt" next to IR 14. Raw u16, no unit, wraps at 65535.
+  # FlexBOSS (FAAB-2727): read a constant 5 ("41 °F") in December 2026 with the garage above 50 °F.
+  # Battery cell temperatures come from the BMS: IR 103/104.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Temperature Battery"
-    id: Tbat
+    name: "Over-current Trip Count"
+    id: OcpCount
+    entity_category: diagnostic
+    icon: "mdi:counter"
     register_type: read
     address: 67
-    device_class: temperature
-    unit_of_measurement: "°C"
-    value_type: S_WORD
-    state_class: measurement
+    accuracy_decimals: 0
+    value_type: U_WORD
+    state_class: total_increasing
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -1824,6 +1754,9 @@ sensor:
     filters: 
       - multiply: 0.1
 
+  # IR 108 is a real temperature on FAAB firmware (lxp-firmware, 18kPV: the T3 test point on the DC high-voltage
+  # board, signed 0.1 °C). IR 109-112 are not served on the 18kPV (no RAM behind them), so T2-T5 are
+  # disabled by default until checked on the FlexBOSS. If they sit at a constant 0, delete them.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -1843,6 +1776,8 @@ sensor:
     reuse_previous_range: true
     name: "Temperature T2"
     id: T2
+    disabled_by_default: true  # IR 109-112: not served on the 18kPV (lxp-firmware)
+    entity_category: diagnostic
     register_type: read
     address: 109
     device_class: temperature
@@ -1857,6 +1792,8 @@ sensor:
     reuse_previous_range: true
     name: "Temperature T3"
     id: T3
+    disabled_by_default: true  # IR 109-112: not served on the 18kPV (lxp-firmware)
+    entity_category: diagnostic
     register_type: read
     address: 110
     device_class: temperature
@@ -1871,6 +1808,8 @@ sensor:
     reuse_previous_range: true
     name: "Temperature T4"
     id: T4
+    disabled_by_default: true  # IR 109-112: not served on the 18kPV (lxp-firmware)
+    entity_category: diagnostic
     register_type: read
     address: 111
     device_class: temperature
@@ -1885,6 +1824,8 @@ sensor:
     reuse_previous_range: true
     name: "Temperature T5"
     id: T5
+    disabled_by_default: true  # IR 109-112: not served on the 18kPV (lxp-firmware)
+    entity_category: diagnostic
     register_type: read
     address: 112
     device_class: temperature
@@ -2181,81 +2122,167 @@ sensor:
     device_class: reactive_power
     value_type: U_WORD
     
+  # ---- IR 140-152 ----
+  # The Modbus PDF calls IR 140-152 AFCI currents, flags and arc levels. That holds on the 12000XP/6000XP,
+  # but not on FAAB firmware: lxp-firmware traced the 18kPV (FAAB-1Bxx) from each register to the LCD's
+  # Data > Grid and Data > Other pages. FlexBOSS (FAAB-2727) agrees: IR 140/141 read 1155/1161
+  # (115.5/116.1 V), while IR 193/194 read 0.
+  # https://github.com/jsharkey/lxp-firmware/blob/main/docs/wiring/ARM-UART5-dongle/topics/arc-fault.md
+
+  # IR 140/141: grid leg voltages (LCD VgridL1N / VgridL2N). Was "AFCI current CH1/CH2" here, and
+  # Grid Voltage L1N/L2N used to read IR 193/194. Name and id are kept, so HA keeps the entity.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI current CH1"
-    id: AFCI_CurrCH1
-    entity_category: diagnostic
+    name: "Grid Voltage L1N"
+    id: VgridL1N
     register_type: read
     address: 140
-    unit_of_measurement: mA
-    device_class: current
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
     value_type: U_WORD
+    filters:
+       - multiply: 0.1
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI current CH2"
-    id: AFCI_CurrCH2
-    entity_category: diagnostic
+    name: "Grid Voltage L2N"
+    id: VgridL2N
     register_type: read
     address: 141
-    unit_of_measurement: mA
-    device_class: current
+    unit_of_measurement: "V"
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
     value_type: U_WORD
+    filters:
+       - multiply: 0.1
 
+  # IR 142: LCD "Inv/Rec CurrLimit", one byte each: low byte = inverter, high byte = rectifier (AC charge).
+  # IR 143: LCD "Dis/chg CurrLimit": low byte = discharge, high byte = charge.
+  # lxp-firmware rates the names high but the unit (A, from the LCD only) medium.
+  # First FlexBOSS reading: IR 142 = 102 (inverter 102, rectifier 0), IR 143 = 3 (discharge 3, charge 0).
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI current CH3"
-    id: AFCI_CurrCH3
+    name: "Inverter Current Limit"
+    id: InvCurrLimit
     entity_category: diagnostic
     register_type: read
     address: 142
-    unit_of_measurement: mA
+    bitmask: 0x00FF
+    unit_of_measurement: A
     device_class: current
+    accuracy_decimals: 0
     value_type: U_WORD
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI current CH4"
-    id: AFCI_CurrCH4
+    name: "Rectifier Current Limit"
+    id: RecCurrLimit
+    entity_category: diagnostic
+    register_type: read
+    address: 142
+    bitmask: 0xFF00
+    unit_of_measurement: A
+    device_class: current
+    accuracy_decimals: 0
+    value_type: U_WORD
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Battery Discharge Current Limit (Live)"
+    id: DischgCurrLimitLive
     entity_category: diagnostic
     register_type: read
     address: 143
-    unit_of_measurement: mA
+    bitmask: 0x00FF
+    unit_of_measurement: A
     device_class: current
+    accuracy_decimals: 0
     value_type: U_WORD
 
-  #Adding this for some debugging and monitoring of the raw values... some of the AFCI values are not making sense.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI Flags"
-    id: AFCIFlags
+    name: "Battery Charge Current Limit (Live)"
+    id: ChgCurrLimitLive
+    entity_category: diagnostic
+    register_type: read
+    address: 143
+    bitmask: 0xFF00
+    unit_of_measurement: A
+    device_class: current
+    accuracy_decimals: 0
+    value_type: U_WORD
+
+  # IR 144: two raw "limit reason" codes, no documented meanings (LCD "Inv/Rec LimitReason" in the
+  # low byte, "Dis/chg LimitReason" in the high byte). Not AFCI flags on FAAB firmware. The old
+  # per-bit "AFCI Arc Alarm" / "AFCI Self Test Result" sensors were bits of these codes and are gone.
+  # First FlexBOSS reading: 5230 = 0x146E (inverter/rectifier 110, discharge/charge 20).
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Inverter/Rectifier Limit Reason"
+    id: InvRecLimitReason
     entity_category: diagnostic
     register_type: read
     address: 144
+    bitmask: 0x00FF
     accuracy_decimals: 0
     value_type: U_WORD
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI Arc CH1"
-    id: AFCI_ArcCH1
+    name: "Battery Discharge/Charge Limit Reason"
+    id: DisChgLimitReason
+    entity_category: diagnostic
+    register_type: read
+    address: 144
+    bitmask: 0xFF00
+    accuracy_decimals: 0
+    value_type: U_WORD
+
+  # IR 145: two raw DSP status bytes (LCD "StatusPre" low, "SubStatus" high), undocumented.
+  # First FlexBOSS reading: 16656 = 0x4110 (StatusPre 16, SubStatus 65).
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "DSP Status Pre"
+    id: StatusPre
     entity_category: diagnostic
     register_type: read
     address: 145
+    bitmask: 0x00FF
     accuracy_decimals: 0
     value_type: U_WORD
-    
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "DSP Sub Status"
+    id: SubStatus
+    entity_category: diagnostic
+    register_type: read
+    address: 145
+    bitmask: 0xFF00
+    accuracy_decimals: 0
+    value_type: U_WORD
+
+  # IR 146-152: low confidence on FAAB firmware. The firmware serves them, but no LCD page reads them, so
+  # the AFCI meaning comes only from the Modbus PDF. They are disabled by default.
+
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc CH2"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_ArcCH2
     entity_category: diagnostic
     register_type: read
@@ -2267,6 +2294,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc CH3"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_ArcCH3
     entity_category: diagnostic
     register_type: read
@@ -2278,6 +2306,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc CH4"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_ArcCH4
     entity_category: diagnostic
     register_type: read
@@ -2289,6 +2318,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Max CH1"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_MaxArcCH1
     entity_category: diagnostic
     register_type: read
@@ -2300,6 +2330,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Max CH2"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_MaxArcCH2
     entity_category: diagnostic
     register_type: read
@@ -2311,6 +2342,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Max CH3"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_MaxArcCH3
     entity_category: diagnostic
     register_type: read
@@ -2322,6 +2354,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "AFCI Arc Max CH4"
+    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
     id: AFCI_MaxArcCH4
     entity_category: diagnostic
     register_type: read
@@ -2543,6 +2576,17 @@ sensor:
     device_class: power
     value_type: U_WORD
 
+  # ---- IR 186-245 ----
+  # On the 18kPV (FAAB-1Bxx), lxp-firmware found no input-register fields at IR 186-245. Those addresses
+  # return a copy of HR 186-245 from the last holding-register read (IR 246-499 read 0). So the
+  # sensors below would show settings, not measurements, and are disabled by default.
+  # https://github.com/jsharkey/lxp-firmware/blob/main/docs/wiring/ARM-UART5-dongle/topics/diagnostics.md
+  # To check on the FlexBOSS (FAAB-2727), enable a few and compare them with settings we already read:
+  #   IR 195 "Generator Voltage L1N" (x0.1) vs HR 195 "Generator Charge End Volt"
+  #   IR 197 "Inverter Power L1N"           vs HR 197 "Generator Charge End SOC"
+  #   IR 198 "Inverter Power L2N"           vs HR 198 "Generator Charge Current Limit"
+  # Matching values confirm the echo, and these entities can then be deleted. Grid Voltage L1N/L2N
+  # already moved to IR 140/141.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2597,38 +2641,14 @@ sensor:
     filters: 
       - multiply: 0.001
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Grid Voltage L1N"
-    id: VgridL1N
-    register_type: read
-    address: 193
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
-    value_type: U_WORD
-    filters:
-       - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Grid Voltage L2N"
-    id: VgridL2N
-    register_type: read
-    address: 194
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
-    value_type: U_WORD
-    filters:
-       - multiply: 0.1
+  # IR 193/194 (Grid Voltage L1N/L2N per the Modbus PDF) read 0 on the FlexBOSS. Those entities now read
+  # IR 140/141, see above.
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Generator Voltage L1N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: VgenL1N
     entity_category: diagnostic  # reported via GridBOSS
     register_type: read
@@ -2644,6 +2664,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Generator Voltage L2N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: VgenL2N
     entity_category: diagnostic  # reported via GridBOSS
     register_type: read
@@ -2659,6 +2680,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Inverter Power L1N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PinvL1N
     register_type: read
     address: 197
@@ -2670,6 +2692,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Inverter Power L2N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PinvL2N
     register_type: read
     address: 198
@@ -2681,6 +2704,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Rectified Power L1N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PrecL1N
     register_type: read
     address: 199
@@ -2692,6 +2716,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Rectified Power L2N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PrecL2N
     register_type: read
     address: 200
@@ -2703,6 +2728,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Export Power L1N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PtogridL1N
     register_type: read
     address: 201
@@ -2714,6 +2740,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Export Power L2N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PtogridL2N
     register_type: read
     address: 202
@@ -2725,6 +2752,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Import Power L1N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PtoUserL1N
     register_type: read
     address: 203
@@ -2736,6 +2764,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Import Power L2N"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: PtoUserL2N
     register_type: read
     address: 204
@@ -2747,6 +2776,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Remaining Charge Time"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: RemainingChargeTime
     register_type: read
     address: 210
@@ -2759,6 +2789,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature INDC"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: Tindc
     register_type: read
     address: 214
@@ -2771,6 +2802,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature DCDCL"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: Tdcdcl
     register_type: read
     address: 215
@@ -2783,6 +2815,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature DCDCH"
+    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
     id: Tdcdch
     register_type: read
     address: 216
@@ -2803,7 +2836,34 @@ sensor:
   - platform: template
     name: "Version Com"
     id: comVer
-    accuracy_decimals: 0   
+    accuracy_decimals: 0
+
+  # Read-only views of HR 110 for comparing CT Sample Ratio changes (portal or the select) against the raw
+  # register. Published from FuncEn1_RawValue. They write nothing. The CT Sample Ratio select is the
+  # control; it matches the EG4 portal's 5 options for the FlexBOSS21.
+  # lxp-firmware (18kPV) says bits 5-6 = grid CT ratio (0-2) and bits 12-13 = PV CT ratio. That doesn't
+  # fit the FlexBOSS21 portal's 1/4000 and 1/6000, so these sensors are here to find out what the
+  # FlexBOSS actually does.
+  - platform: template
+    name: "HR110 Raw"
+    id: hr110_raw
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    name: "HR110 Bits 5-6"
+    id: hr110_b5_6
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
+
+  - platform: template
+    name: "HR110 Bits 12-13"
+    id: hr110_b12_13
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: never
     
 
               
@@ -3142,6 +3202,25 @@ text_sensor:
       }
 
       return ESPTime::from_epoch_utc(t.timestamp).strftime("%Y-%m-%dT%H:%M:%S+00:00");
+
+  # Read-only HR 110 watch for the CT ratio test: read every 10 s on the inv_read controller (one extra
+  # 1-register holding read per poll), shown as hex plus the CT-related bit fields, e.g.
+  # "0x0420 b5-6=1 b12-13=0". It writes nothing. Remove it once the CT mapping is settled.
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    name: "HR110 Watch"
+    id: hr110_watch
+    entity_category: diagnostic
+    icon: "mdi:hexadecimal"
+    register_type: holding
+    address: 110
+    raw_encode: HEXBYTES
+    lambda: |-
+      if (x.size() < 4) return {};
+      uint16_t v = (uint16_t) strtoul(x.substr(0, 4).c_str(), nullptr, 16);
+      char buf[40];
+      snprintf(buf, sizeof(buf), "0x%04X b5-6=%u b12-13=%u", v, (v >> 5) & 0x3, (v >> 12) & 0x3);
+      return std::string(buf);
 
   - platform: template
     name: "Grid Detected Phases"
@@ -4044,6 +4123,12 @@ number:
             int i = ((int)x >> 5 & 3) | ((int)x >> 10 & 12);
             auto opts = id(FuncEn1_CTSampleRatio).at(i);
             if (opts.has_value()) { id(FuncEn1_CTSampleRatio).publish_state(opts.value()); }
+        # Read-only comparison sensors (see "HR110 Raw" in sensor:). Added, nothing above changed.
+        - lambda: |-
+            uint16_t v = (uint16_t)x;
+            id(hr110_raw).publish_state(v);
+            id(hr110_b5_6).publish_state((v >> 5) & 0x3);
+            id(hr110_b12_13).publish_state((v >> 12) & 0x3);
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
