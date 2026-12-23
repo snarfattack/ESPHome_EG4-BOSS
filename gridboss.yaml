@@ -1,0 +1,3035 @@
+# EG4 GridBOSS (MID box) on a reflashed EG4 Ethernet dongle.
+#
+# Register map: pylxpweb (joyfulhouse) registers/gridboss.py and eg4_web_monitor const/midbox.py,
+# which were cross-checked against the EG4 cloud and live units. That map differs from galets'
+# eg4-dongle gridboss.yaml in a few places (smart load daily energy starts at 52, AC couple daily
+# at 60, grid export/import today are L1/L2 pairs at 46-49, current scaling) - see the notes inline.
+#
+# Read limits: the GridBOSS rejects reads longer than 40 registers, so the input registers are
+# read in five blocks (1-39, 40-67, 68-103, 104-119, 128-130) and the holding registers in three
+# (2-20, 229-245, 2101). That's 5 requests every readrefresh and 3 every holdingrefresh.
+#
+# Smart port settings are changed with read-modify-write (gb_rmw): it re-reads the holding
+# registers, waits rmw_settle, then changes only the bits of the field being set, so changes
+# made in the EG4 app or portal aren't overwritten with stale values. No C++ header needed.
+
+substitutions:
+  name: "gridboss"
+  friendly_name: "GridBOSS"
+  # Current registers (10-25): pylxpweb scales them by 0.1 A, galets' file by 0.01 A. If the
+  # currents read 10x too high compared with the EG4 portal, set this to "0.01".
+  current_scale: "0.1"
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  devices:
+    - id: smart_port_1
+      name: "Smart Port 1"
+      relation: via
+    - id: smart_port_2
+      name: "Smart Port 2"
+      relation: via
+    - id: smart_port_3
+      name: "Smart Port 3"
+      relation: via
+    - id: smart_port_4
+      name: "Smart Port 4"
+      relation: via
+
+# Dongle hardware, Modbus controllers (inv_read / inv_hold) and the clock sync come from
+# eg4-dongle.yaml.
+packages:
+  dongle: !include eg4-dongle.yaml
+
+script:
+  # Read-modify-write of one GridBOSS holding register: refresh, wait, then replace only the
+  # bits in `mask` with `value`. Queued, so overlapping changes apply in order.
+  - id: gb_rmw
+    mode: queued
+    parameters:
+      reg: int
+      mask: int
+      value: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - lambda: |-
+          if (value < 0) return;
+          esphome::number::Number *n = nullptr;
+          switch (reg) {
+            case 20: n = id(gbReg20_PortMode); break;
+            case 229: n = id(gbReg229_PortFunc); break;
+            case 230: n = id(gbReg230_SLSoc1); break;
+            case 231: n = id(gbReg231_SLSoc2); break;
+            case 232: n = id(gbReg232_SLSoc3); break;
+            case 233: n = id(gbReg233_SLSoc4); break;
+            case 242: n = id(gbReg242_ACSoc1); break;
+            case 243: n = id(gbReg243_ACSoc2); break;
+            case 244: n = id(gbReg244_ACSoc3); break;
+            case 245: n = id(gbReg245_ACSoc4); break;
+            case 2101: n = id(gbReg2101_BasedOn); break;
+          }
+          if (n == nullptr) { ESP_LOGE("gridboss", "gb_rmw: no raw entity for register %d", reg); return; }
+          if (!n->has_state()) { ESP_LOGW("gridboss", "gb_rmw: register %d not read yet, write skipped", reg); return; }
+          const uint16_t cur = (uint16_t) n->state;
+          const uint16_t nv = (cur & ~(uint16_t) mask) | ((uint16_t) value & (uint16_t) mask);
+          if (nv == cur) return;
+          ESP_LOGI("gridboss", "register %d: 0x%04X -> 0x%04X", reg, cur, nv);
+          auto call = n->make_call();
+          call.set_value(nv);
+          call.perform();
+
+binary_sensor:
+  # Grid is present when the grid voltage and frequency are both in a plausible range.
+  - platform: template
+    name: "Grid Connected Status"
+    id: gbGridConnected
+    device_class: connectivity
+    lambda: |-
+      const float v = id(gridRmsVolt).state, f = id(gridFreq).state;
+      if (std::isnan(v) || std::isnan(f)) return {};
+      return v > 100.0f && f > 45.0f && f < 65.0f;
+
+sensor:
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: false
+    name: "Grid Voltage"
+    id: gridRmsVolt
+    icon: "mdi:transmission-tower"
+    register_type: read
+    address: 1
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Voltage"
+    id: upsRmsVolt
+    icon: "mdi:home-lightning-bolt"
+    register_type: read
+    address: 2
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator Voltage"
+    id: genRmsVolt
+    icon: "mdi:engine"
+    disabled_by_default: true
+    register_type: read
+    address: 3
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid L1 Voltage"
+    id: gridL1RmsVolt
+    register_type: read
+    address: 4
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid L2 Voltage"
+    id: gridL2RmsVolt
+    register_type: read
+    address: 5
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS L1 Voltage"
+    id: upsL1RmsVolt
+    register_type: read
+    address: 6
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS L2 Voltage"
+    id: upsL2RmsVolt
+    register_type: read
+    address: 7
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator L1 Voltage"
+    id: genL1RmsVolt
+    disabled_by_default: true
+    register_type: read
+    address: 8
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator L2 Voltage"
+    id: genL2RmsVolt
+    disabled_by_default: true
+    register_type: read
+    address: 9
+    value_type: U_WORD
+    unit_of_measurement: 'V'
+    device_class: voltage
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid L1 Current"
+    id: gridL1RmsCurr
+    register_type: read
+    address: 10
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid L2 Current"
+    id: gridL2RmsCurr
+    register_type: read
+    address: 11
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load L1 Current"
+    id: loadL1RmsCurr
+    register_type: read
+    address: 12
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load L2 Current"
+    id: loadL2RmsCurr
+    register_type: read
+    address: 13
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator L1 Current"
+    id: genL1RmsCurr
+    disabled_by_default: true
+    register_type: read
+    address: 14
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator L2 Current"
+    id: genL2RmsCurr
+    disabled_by_default: true
+    register_type: read
+    address: 15
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS L1 Current"
+    id: upsL1RmsCurr
+    register_type: read
+    address: 16
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS L2 Current"
+    id: upsL2RmsCurr
+    register_type: read
+    address: 17
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L1 Current"
+    id: sp1L1Curr
+    device_id: smart_port_1
+    disabled_by_default: true
+    register_type: read
+    address: 18
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L2 Current"
+    id: sp1L2Curr
+    device_id: smart_port_1
+    disabled_by_default: true
+    register_type: read
+    address: 19
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L1 Current"
+    id: sp2L1Curr
+    device_id: smart_port_2
+    disabled_by_default: true
+    register_type: read
+    address: 20
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L2 Current"
+    id: sp2L2Curr
+    device_id: smart_port_2
+    disabled_by_default: true
+    register_type: read
+    address: 21
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L1 Current"
+    id: sp3L1Curr
+    device_id: smart_port_3
+    disabled_by_default: true
+    register_type: read
+    address: 22
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L2 Current"
+    id: sp3L2Curr
+    device_id: smart_port_3
+    disabled_by_default: true
+    register_type: read
+    address: 23
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L1 Current"
+    id: sp4L1Curr
+    device_id: smart_port_4
+    disabled_by_default: true
+    register_type: read
+    address: 24
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "L2 Current"
+    id: sp4L2Curr
+    device_id: smart_port_4
+    disabled_by_default: true
+    register_type: read
+    address: 25
+    value_type: U_WORD
+    unit_of_measurement: 'A'
+    device_class: current
+    state_class: measurement
+    accuracy_decimals: 1
+    filters:
+      - multiply: ${current_scale}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Power L1"
+    id: gridActivePowerL1
+    icon: "mdi:transmission-tower"
+    register_type: read
+    address: 26
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Power L2"
+    id: gridActivePowerL2
+    icon: "mdi:transmission-tower"
+    register_type: read
+    address: 27
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: gridActivePower
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load Power L1"
+    id: loadActivePowerL1
+    icon: "mdi:home-lightning-bolt"
+    register_type: read
+    address: 28
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load Power L2"
+    id: loadActivePowerL2
+    icon: "mdi:home-lightning-bolt"
+    register_type: read
+    address: 29
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: loadActivePower
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator Power L1"
+    id: genActivePowerL1
+    icon: "mdi:engine"
+    disabled_by_default: true
+    register_type: read
+    address: 30
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator Power L2"
+    id: genActivePowerL2
+    icon: "mdi:engine"
+    disabled_by_default: true
+    register_type: read
+    address: 31
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: genActivePower
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Power L1"
+    id: upsActivePowerL1
+    icon: "mdi:home-battery"
+    register_type: read
+    address: 32
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Power L2"
+    id: upsActivePowerL2
+    icon: "mdi:home-battery"
+    register_type: read
+    address: 33
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: upsActivePower
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L1"
+    id: sp1PowerL1
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 34
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L2"
+    id: sp1PowerL2
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 35
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: sp1Power
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L1"
+    id: sp2PowerL1
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 36
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L2"
+    id: sp2PowerL2
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 37
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: sp2Power
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L1"
+    id: sp3PowerL1
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 38
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L2"
+    id: sp3PowerL2
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 39
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: sp3Power
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: false
+    name: "Power L1"
+    id: sp4PowerL1
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 40
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Power L2"
+    id: sp4PowerL2
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    disabled_by_default: true
+    register_type: read
+    address: 41
+    value_type: S_WORD
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    on_value:
+      - component.update: sp4Power
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load Energy Today L1"
+    id: eLoadTodayL1
+    icon: "mdi:home-lightning-bolt"
+    internal: true
+    register_type: read
+    address: 42
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load Energy Today L2"
+    id: eLoadTodayL2
+    icon: "mdi:home-lightning-bolt"
+    internal: true
+    register_type: read
+    address: 43
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eLoadToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Energy Today L1"
+    id: eUpsTodayL1
+    icon: "mdi:home-battery"
+    internal: true
+    register_type: read
+    address: 44
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Energy Today L2"
+    id: eUpsTodayL2
+    icon: "mdi:home-battery"
+    internal: true
+    register_type: read
+    address: 45
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eUpsToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Export Today L1"
+    id: eToGridTodayL1
+    icon: "mdi:transmission-tower-import"
+    internal: true
+    register_type: read
+    address: 46
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Export Today L2"
+    id: eToGridTodayL2
+    icon: "mdi:transmission-tower-import"
+    internal: true
+    register_type: read
+    address: 47
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eToGridToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Import Today L1"
+    id: eToUserTodayL1
+    icon: "mdi:transmission-tower-export"
+    internal: true
+    register_type: read
+    address: 48
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Import Today L2"
+    id: eToUserTodayL2
+    icon: "mdi:transmission-tower-export"
+    internal: true
+    register_type: read
+    address: 49
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eToUserToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L1"
+    id: sp1SLTodayL1
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 52
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L2"
+    id: sp1SLTodayL2
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 53
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp1SLToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L1"
+    id: sp2SLTodayL1
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 54
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L2"
+    id: sp2SLTodayL2
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 55
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp2SLToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L1"
+    id: sp3SLTodayL1
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 56
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L2"
+    id: sp3SLTodayL2
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 57
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp3SLToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L1"
+    id: sp4SLTodayL1
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 58
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Today L2"
+    id: sp4SLTodayL2
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 59
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp4SLToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L1"
+    id: sp1ACTodayL1
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 60
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L2"
+    id: sp1ACTodayL2
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 61
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp1ACToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L1"
+    id: sp2ACTodayL1
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 62
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L2"
+    id: sp2ACTodayL2
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 63
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp2ACToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L1"
+    id: sp3ACTodayL1
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 64
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L2"
+    id: sp3ACTodayL2
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 65
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp3ACToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L1"
+    id: sp4ACTodayL1
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 66
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Today L2"
+    id: sp4ACTodayL2
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 67
+    value_type: U_WORD
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp4ACToday
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: false
+    name: "Load Energy Total L1"
+    id: eLoadTotalL1
+    icon: "mdi:home-lightning-bolt"
+    internal: true
+    register_type: read
+    address: 68
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Load Energy Total L2"
+    id: eLoadTotalL2
+    icon: "mdi:home-lightning-bolt"
+    internal: true
+    register_type: read
+    address: 70
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eLoadTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Energy Total L1"
+    id: eUpsTotalL1
+    icon: "mdi:home-battery"
+    internal: true
+    register_type: read
+    address: 72
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "UPS Energy Total L2"
+    id: eUpsTotalL2
+    icon: "mdi:home-battery"
+    internal: true
+    register_type: read
+    address: 74
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eUpsTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Export Total L1"
+    id: eToGridTotalL1
+    icon: "mdi:transmission-tower-import"
+    internal: true
+    register_type: read
+    address: 76
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Export Total L2"
+    id: eToGridTotalL2
+    icon: "mdi:transmission-tower-import"
+    internal: true
+    register_type: read
+    address: 78
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eToGridTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Import Total L1"
+    id: eToUserTotalL1
+    icon: "mdi:transmission-tower-export"
+    internal: true
+    register_type: read
+    address: 80
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Import Total L2"
+    id: eToUserTotalL2
+    icon: "mdi:transmission-tower-export"
+    internal: true
+    register_type: read
+    address: 82
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: eToUserTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L1"
+    id: sp1SLTotalL1
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 88
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L2"
+    id: sp1SLTotalL2
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 90
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp1SLTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L1"
+    id: sp2SLTotalL1
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 92
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L2"
+    id: sp2SLTotalL2
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 94
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp2SLTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L1"
+    id: sp3SLTotalL1
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 96
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L2"
+    id: sp3SLTotalL2
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 98
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp3SLTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L1"
+    id: sp4SLTotalL1
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 100
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Smart Load Energy Total L2"
+    id: sp4SLTotalL2
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    internal: true
+    register_type: read
+    address: 102
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp4SLTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: false
+    name: "AC Couple Energy Total L1"
+    id: sp1ACTotalL1
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 104
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L2"
+    id: sp1ACTotalL2
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 106
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp1ACTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L1"
+    id: sp2ACTotalL1
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 108
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L2"
+    id: sp2ACTotalL2
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 110
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp2ACTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L1"
+    id: sp3ACTotalL1
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 112
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L2"
+    id: sp3ACTotalL2
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 114
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp3ACTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L1"
+    id: sp4ACTotalL1
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 116
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "AC Couple Energy Total L2"
+    id: sp4ACTotalL2
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    internal: true
+    register_type: read
+    address: 118
+    value_type: U_DWORD_R
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+    on_value:
+      - component.update: sp4ACTotal
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: false
+    name: "Phase Lock Frequency"
+    id: phaseLockFreq
+    entity_category: diagnostic
+    register_type: read
+    address: 128
+    value_type: U_WORD
+    unit_of_measurement: 'Hz'
+    device_class: frequency
+    state_class: measurement
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid Frequency"
+    id: gridFreq
+    register_type: read
+    address: 129
+    value_type: U_WORD
+    unit_of_measurement: 'Hz'
+    device_class: frequency
+    state_class: measurement
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Generator Frequency"
+    id: genFreq
+    disabled_by_default: true
+    register_type: read
+    address: 130
+    value_type: U_WORD
+    unit_of_measurement: 'Hz'
+    device_class: frequency
+    state_class: measurement
+    accuracy_decimals: 2
+    filters:
+      - multiply: 0.01
+
+  # Totals (L1 + L2); updated when the L2 value is read.
+  - platform: template
+    name: "Grid Power"
+    id: gridActivePower
+    icon: "mdi:transmission-tower"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(gridActivePowerL1).state) || std::isnan(id(gridActivePowerL2).state)) return {};
+      return id(gridActivePowerL1).state + id(gridActivePowerL2).state;
+
+  - platform: template
+    name: "Load Power"
+    id: loadActivePower
+    icon: "mdi:home-lightning-bolt"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(loadActivePowerL1).state) || std::isnan(id(loadActivePowerL2).state)) return {};
+      return id(loadActivePowerL1).state + id(loadActivePowerL2).state;
+
+  - platform: template
+    name: "Generator Power"
+    id: genActivePower
+    icon: "mdi:engine"
+    disabled_by_default: true
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(genActivePowerL1).state) || std::isnan(id(genActivePowerL2).state)) return {};
+      return id(genActivePowerL1).state + id(genActivePowerL2).state;
+
+  - platform: template
+    name: "UPS Power"
+    id: upsActivePower
+    icon: "mdi:home-battery"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(upsActivePowerL1).state) || std::isnan(id(upsActivePowerL2).state)) return {};
+      return id(upsActivePowerL1).state + id(upsActivePowerL2).state;
+
+  - platform: template
+    name: "Power"
+    id: sp1Power
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp1PowerL1).state) || std::isnan(id(sp1PowerL2).state)) return {};
+      return id(sp1PowerL1).state + id(sp1PowerL2).state;
+
+  - platform: template
+    name: "Power"
+    id: sp2Power
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp2PowerL1).state) || std::isnan(id(sp2PowerL2).state)) return {};
+      return id(sp2PowerL1).state + id(sp2PowerL2).state;
+
+  - platform: template
+    name: "Power"
+    id: sp3Power
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp3PowerL1).state) || std::isnan(id(sp3PowerL2).state)) return {};
+      return id(sp3PowerL1).state + id(sp3PowerL2).state;
+
+  - platform: template
+    name: "Power"
+    id: sp4Power
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp4PowerL1).state) || std::isnan(id(sp4PowerL2).state)) return {};
+      return id(sp4PowerL1).state + id(sp4PowerL2).state;
+
+  - platform: template
+    name: "Load Energy Today"
+    id: eLoadToday
+    icon: "mdi:home-lightning-bolt"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eLoadTodayL1).state) || std::isnan(id(eLoadTodayL2).state)) return {};
+      return id(eLoadTodayL1).state + id(eLoadTodayL2).state;
+
+  - platform: template
+    name: "UPS Energy Today"
+    id: eUpsToday
+    icon: "mdi:home-battery"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eUpsTodayL1).state) || std::isnan(id(eUpsTodayL2).state)) return {};
+      return id(eUpsTodayL1).state + id(eUpsTodayL2).state;
+
+  - platform: template
+    name: "Grid Export Today"
+    id: eToGridToday
+    icon: "mdi:transmission-tower-import"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eToGridTodayL1).state) || std::isnan(id(eToGridTodayL2).state)) return {};
+      return id(eToGridTodayL1).state + id(eToGridTodayL2).state;
+
+  - platform: template
+    name: "Grid Import Today"
+    id: eToUserToday
+    icon: "mdi:transmission-tower-export"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eToUserTodayL1).state) || std::isnan(id(eToUserTodayL2).state)) return {};
+      return id(eToUserTodayL1).state + id(eToUserTodayL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Today"
+    id: sp1SLToday
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp1SLTodayL1).state) || std::isnan(id(sp1SLTodayL2).state)) return {};
+      return id(sp1SLTodayL1).state + id(sp1SLTodayL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Today"
+    id: sp1ACToday
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp1ACTodayL1).state) || std::isnan(id(sp1ACTodayL2).state)) return {};
+      return id(sp1ACTodayL1).state + id(sp1ACTodayL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Today"
+    id: sp2SLToday
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp2SLTodayL1).state) || std::isnan(id(sp2SLTodayL2).state)) return {};
+      return id(sp2SLTodayL1).state + id(sp2SLTodayL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Today"
+    id: sp2ACToday
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp2ACTodayL1).state) || std::isnan(id(sp2ACTodayL2).state)) return {};
+      return id(sp2ACTodayL1).state + id(sp2ACTodayL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Today"
+    id: sp3SLToday
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp3SLTodayL1).state) || std::isnan(id(sp3SLTodayL2).state)) return {};
+      return id(sp3SLTodayL1).state + id(sp3SLTodayL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Today"
+    id: sp3ACToday
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp3ACTodayL1).state) || std::isnan(id(sp3ACTodayL2).state)) return {};
+      return id(sp3ACTodayL1).state + id(sp3ACTodayL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Today"
+    id: sp4SLToday
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp4SLTodayL1).state) || std::isnan(id(sp4SLTodayL2).state)) return {};
+      return id(sp4SLTodayL1).state + id(sp4SLTodayL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Today"
+    id: sp4ACToday
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp4ACTodayL1).state) || std::isnan(id(sp4ACTodayL2).state)) return {};
+      return id(sp4ACTodayL1).state + id(sp4ACTodayL2).state;
+
+  - platform: template
+    name: "Load Energy Total"
+    id: eLoadTotal
+    icon: "mdi:home-lightning-bolt"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eLoadTotalL1).state) || std::isnan(id(eLoadTotalL2).state)) return {};
+      return id(eLoadTotalL1).state + id(eLoadTotalL2).state;
+
+  - platform: template
+    name: "UPS Energy Total"
+    id: eUpsTotal
+    icon: "mdi:home-battery"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eUpsTotalL1).state) || std::isnan(id(eUpsTotalL2).state)) return {};
+      return id(eUpsTotalL1).state + id(eUpsTotalL2).state;
+
+  - platform: template
+    name: "Grid Export Total"
+    id: eToGridTotal
+    icon: "mdi:transmission-tower-import"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eToGridTotalL1).state) || std::isnan(id(eToGridTotalL2).state)) return {};
+      return id(eToGridTotalL1).state + id(eToGridTotalL2).state;
+
+  - platform: template
+    name: "Grid Import Total"
+    id: eToUserTotal
+    icon: "mdi:transmission-tower-export"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(eToUserTotalL1).state) || std::isnan(id(eToUserTotalL2).state)) return {};
+      return id(eToUserTotalL1).state + id(eToUserTotalL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Total"
+    id: sp1SLTotal
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp1SLTotalL1).state) || std::isnan(id(sp1SLTotalL2).state)) return {};
+      return id(sp1SLTotalL1).state + id(sp1SLTotalL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Total"
+    id: sp1ACTotal
+    device_id: smart_port_1
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp1ACTotalL1).state) || std::isnan(id(sp1ACTotalL2).state)) return {};
+      return id(sp1ACTotalL1).state + id(sp1ACTotalL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Total"
+    id: sp2SLTotal
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp2SLTotalL1).state) || std::isnan(id(sp2SLTotalL2).state)) return {};
+      return id(sp2SLTotalL1).state + id(sp2SLTotalL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Total"
+    id: sp2ACTotal
+    device_id: smart_port_2
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp2ACTotalL1).state) || std::isnan(id(sp2ACTotalL2).state)) return {};
+      return id(sp2ACTotalL1).state + id(sp2ACTotalL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Total"
+    id: sp3SLTotal
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp3SLTotalL1).state) || std::isnan(id(sp3SLTotalL2).state)) return {};
+      return id(sp3SLTotalL1).state + id(sp3SLTotalL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Total"
+    id: sp3ACTotal
+    device_id: smart_port_3
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp3ACTotalL1).state) || std::isnan(id(sp3ACTotalL2).state)) return {};
+      return id(sp3ACTotalL1).state + id(sp3ACTotalL2).state;
+
+  - platform: template
+    name: "Smart Load Energy Total"
+    id: sp4SLTotal
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp4SLTotalL1).state) || std::isnan(id(sp4SLTotalL2).state)) return {};
+      return id(sp4SLTotalL1).state + id(sp4SLTotalL2).state;
+
+  - platform: template
+    name: "AC Couple Energy Total"
+    id: sp4ACTotal
+    device_id: smart_port_4
+    icon: "mdi:solar-power"
+    unit_of_measurement: 'kWh'
+    device_class: energy
+    state_class: total_increasing
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      if (std::isnan(id(sp4ACTotalL1).state) || std::isnan(id(sp4ACTotalL2).state)) return {};
+      return id(sp4ACTotalL1).state + id(sp4ACTotalL2).state;
+
+text_sensor:
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: false
+    name: "Serial Number"
+    id: gbSerial
+    icon: "mdi:card-text-outline"
+    entity_category: diagnostic
+    register_type: holding
+    address: 2
+    response_size: 10
+    raw_encode: NONE
+    lambda: |-
+      std::string s;
+      for (int i = 0; i < 10; i += 2) { s += (char) data[item->offset + i + 1]; s += (char) data[item->offset + i]; }
+      return s;
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Firmware Version"
+    id: gbFirmware
+    icon: "mdi:chip"
+    entity_category: diagnostic
+    register_type: holding
+    address: 7
+    response_size: 6
+    raw_encode: NONE
+    lambda: |-
+      return str_sprintf("%c%c%c%c-%02X%02X", data[item->offset + 1], data[item->offset + 0],
+                         data[item->offset + 3], data[item->offset + 2], data[item->offset + 4], data[item->offset + 5]);
+
+number:
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 20 Raw"
+    id: gbReg20_PortMode
+    internal: true
+    register_type: holding
+    address: 20
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp1Mode
+      - component.update: sp2Mode
+      - component.update: sp3Mode
+      - component.update: sp4Mode
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: false
+    name: "Holding 229 Raw"
+    id: gbReg229_PortFunc
+    internal: true
+    register_type: holding
+    address: 229
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 230 Raw"
+    id: gbReg230_SLSoc1
+    internal: true
+    register_type: holding
+    address: 230
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp1_SmartLoadStartSoc
+      - component.update: sp1_SmartLoadEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 231 Raw"
+    id: gbReg231_SLSoc2
+    internal: true
+    register_type: holding
+    address: 231
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp2_SmartLoadStartSoc
+      - component.update: sp2_SmartLoadEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 232 Raw"
+    id: gbReg232_SLSoc3
+    internal: true
+    register_type: holding
+    address: 232
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp3_SmartLoadStartSoc
+      - component.update: sp3_SmartLoadEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 233 Raw"
+    id: gbReg233_SLSoc4
+    internal: true
+    register_type: holding
+    address: 233
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp4_SmartLoadStartSoc
+      - component.update: sp4_SmartLoadEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 242 Raw"
+    id: gbReg242_ACSoc1
+    internal: true
+    register_type: holding
+    address: 242
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp1_ACCoupleStartSoc
+      - component.update: sp1_ACCoupleEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 243 Raw"
+    id: gbReg243_ACSoc2
+    internal: true
+    register_type: holding
+    address: 243
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp2_ACCoupleStartSoc
+      - component.update: sp2_ACCoupleEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 244 Raw"
+    id: gbReg244_ACSoc3
+    internal: true
+    register_type: holding
+    address: 244
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp3_ACCoupleStartSoc
+      - component.update: sp3_ACCoupleEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Holding 245 Raw"
+    id: gbReg245_ACSoc4
+    internal: true
+    register_type: holding
+    address: 245
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp4_ACCoupleStartSoc
+      - component.update: sp4_ACCoupleEndSoc
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: false
+    name: "Holding 2101 Raw"
+    id: gbReg2101_BasedOn
+    internal: true
+    register_type: holding
+    address: 2101
+    value_type: U_WORD
+    min_value: 0
+    max_value: 65535
+    step: 1
+    on_value:
+      - component.update: sp1BasedOn
+      - component.update: sp2BasedOn
+      - component.update: sp3BasedOn
+      - component.update: sp4BasedOn
+
+  - platform: template
+    name: "Smart Load Start SOC"
+    id: sp1_SmartLoadStartSoc
+    device_id: smart_port_1
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg230_SLSoc1).has_state()) return {};
+      return (float) (((int) id(gbReg230_SLSoc1).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 230
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "Smart Load End SOC"
+    id: sp1_SmartLoadEndSoc
+    device_id: smart_port_1
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg230_SLSoc1).has_state()) return {};
+      return (float) (((int) id(gbReg230_SLSoc1).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 230
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "AC Couple Start SOC"
+    id: sp1_ACCoupleStartSoc
+    device_id: smart_port_1
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg242_ACSoc1).has_state()) return {};
+      return (float) (((int) id(gbReg242_ACSoc1).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 242
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "AC Couple End SOC"
+    id: sp1_ACCoupleEndSoc
+    device_id: smart_port_1
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg242_ACSoc1).has_state()) return {};
+      return (float) (((int) id(gbReg242_ACSoc1).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 242
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "Smart Load Start SOC"
+    id: sp2_SmartLoadStartSoc
+    device_id: smart_port_2
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg231_SLSoc2).has_state()) return {};
+      return (float) (((int) id(gbReg231_SLSoc2).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 231
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "Smart Load End SOC"
+    id: sp2_SmartLoadEndSoc
+    device_id: smart_port_2
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg231_SLSoc2).has_state()) return {};
+      return (float) (((int) id(gbReg231_SLSoc2).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 231
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "AC Couple Start SOC"
+    id: sp2_ACCoupleStartSoc
+    device_id: smart_port_2
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg243_ACSoc2).has_state()) return {};
+      return (float) (((int) id(gbReg243_ACSoc2).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 243
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "AC Couple End SOC"
+    id: sp2_ACCoupleEndSoc
+    device_id: smart_port_2
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg243_ACSoc2).has_state()) return {};
+      return (float) (((int) id(gbReg243_ACSoc2).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 243
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "Smart Load Start SOC"
+    id: sp3_SmartLoadStartSoc
+    device_id: smart_port_3
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg232_SLSoc3).has_state()) return {};
+      return (float) (((int) id(gbReg232_SLSoc3).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 232
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "Smart Load End SOC"
+    id: sp3_SmartLoadEndSoc
+    device_id: smart_port_3
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg232_SLSoc3).has_state()) return {};
+      return (float) (((int) id(gbReg232_SLSoc3).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 232
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "AC Couple Start SOC"
+    id: sp3_ACCoupleStartSoc
+    device_id: smart_port_3
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg244_ACSoc3).has_state()) return {};
+      return (float) (((int) id(gbReg244_ACSoc3).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 244
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "AC Couple End SOC"
+    id: sp3_ACCoupleEndSoc
+    device_id: smart_port_3
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg244_ACSoc3).has_state()) return {};
+      return (float) (((int) id(gbReg244_ACSoc3).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 244
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "Smart Load Start SOC"
+    id: sp4_SmartLoadStartSoc
+    device_id: smart_port_4
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg233_SLSoc4).has_state()) return {};
+      return (float) (((int) id(gbReg233_SLSoc4).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 233
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "Smart Load End SOC"
+    id: sp4_SmartLoadEndSoc
+    device_id: smart_port_4
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg233_SLSoc4).has_state()) return {};
+      return (float) (((int) id(gbReg233_SLSoc4).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 233
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+  - platform: template
+    name: "AC Couple Start SOC"
+    id: sp4_ACCoupleStartSoc
+    device_id: smart_port_4
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg245_ACSoc4).has_state()) return {};
+      return (float) (((int) id(gbReg245_ACSoc4).state >> 0) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 245
+          mask: 255
+          value: !lambda 'return ((int) x) << 0;'
+
+  - platform: template
+    name: "AC Couple End SOC"
+    id: sp4_ACCoupleEndSoc
+    device_id: smart_port_4
+    icon: "mdi:battery-charging-50"
+    unit_of_measurement: '%'
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg245_ACSoc4).has_state()) return {};
+      return (float) (((int) id(gbReg245_ACSoc4).state >> 8) & 0xFF);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 245
+          mask: 65280
+          value: !lambda 'return ((int) x) << 8;'
+
+select:
+  - platform: template
+    name: "Mode"
+    id: sp1Mode
+    device_id: smart_port_1
+    icon: "mdi:power-socket-us"
+    options: ["Off", "Smart Load", "AC Couple"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg20_PortMode).has_state()) return {};
+      const int m = ((int) id(gbReg20_PortMode).state >> 0) & 0x03;
+      static const char *const names[] = {"Off", "Smart Load", "AC Couple"};
+      if (m > 2) return {};
+      return std::string(names[m]);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 20
+          mask: 3
+          value: !lambda 'auto i = id(sp1Mode).index_of(x); return i.has_value() ? (int) (i.value() << 0) : -1;'
+
+  - platform: template
+    name: "Smart Load Based On"
+    id: sp1BasedOn
+    device_id: smart_port_1
+    icon: "mdi:tune-variant"
+    options: ["Time", "SOC/Voltage"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg2101_BasedOn).has_state()) return {};
+      return std::string((((int) id(gbReg2101_BasedOn).state >> 1) & 1) ? "SOC/Voltage" : "Time");
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 2101
+          mask: 2
+          value: !lambda 'return x == "SOC/Voltage" ? 2 : 0;'
+
+  - platform: template
+    name: "Mode"
+    id: sp2Mode
+    device_id: smart_port_2
+    icon: "mdi:power-socket-us"
+    options: ["Off", "Smart Load", "AC Couple"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg20_PortMode).has_state()) return {};
+      const int m = ((int) id(gbReg20_PortMode).state >> 2) & 0x03;
+      static const char *const names[] = {"Off", "Smart Load", "AC Couple"};
+      if (m > 2) return {};
+      return std::string(names[m]);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 20
+          mask: 12
+          value: !lambda 'auto i = id(sp2Mode).index_of(x); return i.has_value() ? (int) (i.value() << 2) : -1;'
+
+  - platform: template
+    name: "Smart Load Based On"
+    id: sp2BasedOn
+    device_id: smart_port_2
+    icon: "mdi:tune-variant"
+    options: ["Time", "SOC/Voltage"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg2101_BasedOn).has_state()) return {};
+      return std::string((((int) id(gbReg2101_BasedOn).state >> 2) & 1) ? "SOC/Voltage" : "Time");
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 2101
+          mask: 4
+          value: !lambda 'return x == "SOC/Voltage" ? 4 : 0;'
+
+  - platform: template
+    name: "Mode"
+    id: sp3Mode
+    device_id: smart_port_3
+    icon: "mdi:power-socket-us"
+    options: ["Off", "Smart Load", "AC Couple"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg20_PortMode).has_state()) return {};
+      const int m = ((int) id(gbReg20_PortMode).state >> 4) & 0x03;
+      static const char *const names[] = {"Off", "Smart Load", "AC Couple"};
+      if (m > 2) return {};
+      return std::string(names[m]);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 20
+          mask: 48
+          value: !lambda 'auto i = id(sp3Mode).index_of(x); return i.has_value() ? (int) (i.value() << 4) : -1;'
+
+  - platform: template
+    name: "Smart Load Based On"
+    id: sp3BasedOn
+    device_id: smart_port_3
+    icon: "mdi:tune-variant"
+    options: ["Time", "SOC/Voltage"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg2101_BasedOn).has_state()) return {};
+      return std::string((((int) id(gbReg2101_BasedOn).state >> 3) & 1) ? "SOC/Voltage" : "Time");
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 2101
+          mask: 8
+          value: !lambda 'return x == "SOC/Voltage" ? 8 : 0;'
+
+  - platform: template
+    name: "Mode"
+    id: sp4Mode
+    device_id: smart_port_4
+    icon: "mdi:power-socket-us"
+    options: ["Off", "Smart Load", "AC Couple"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg20_PortMode).has_state()) return {};
+      const int m = ((int) id(gbReg20_PortMode).state >> 6) & 0x03;
+      static const char *const names[] = {"Off", "Smart Load", "AC Couple"};
+      if (m > 2) return {};
+      return std::string(names[m]);
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 20
+          mask: 192
+          value: !lambda 'auto i = id(sp4Mode).index_of(x); return i.has_value() ? (int) (i.value() << 6) : -1;'
+
+  - platform: template
+    name: "Smart Load Based On"
+    id: sp4BasedOn
+    device_id: smart_port_4
+    icon: "mdi:tune-variant"
+    options: ["Time", "SOC/Voltage"]
+    update_interval: never
+    lambda: |-
+      if (!id(gbReg2101_BasedOn).has_state()) return {};
+      return std::string((((int) id(gbReg2101_BasedOn).state >> 4) & 1) ? "SOC/Voltage" : "Time");
+    set_action:
+      - script.execute:
+          id: gb_rmw
+          reg: 2101
+          mask: 16
+          value: !lambda 'return x == "SOC/Voltage" ? 16 : 0;'
+
+switch:
+  - platform: template
+    name: "Smart Load Enable"
+    id: sp1_SmartLoadEnable
+    device_id: smart_port_1
+    icon: "mdi:power-plug-outline"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 0) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 1, value: 1}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 1, value: 0}
+
+  - platform: template
+    name: "Grid Always On"
+    id: sp1_GridAlwaysOn
+    device_id: smart_port_1
+    icon: "mdi:transmission-tower"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 4) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 16, value: 16}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 16, value: 0}
+
+  - platform: template
+    name: "AC Couple Enable"
+    id: sp1_ACCoupleEnable
+    device_id: smart_port_1
+    icon: "mdi:solar-power-variant"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 8) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 256, value: 256}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 256, value: 0}
+
+  - platform: template
+    name: "Power Shedding"
+    id: sp1_PowerShedding
+    device_id: smart_port_1
+    icon: "mdi:transmission-tower-off"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 12) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 4096, value: 4096}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 4096, value: 0}
+
+  - platform: template
+    name: "Smart Load Enable"
+    id: sp2_SmartLoadEnable
+    device_id: smart_port_2
+    icon: "mdi:power-plug-outline"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 1) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 2, value: 2}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 2, value: 0}
+
+  - platform: template
+    name: "Grid Always On"
+    id: sp2_GridAlwaysOn
+    device_id: smart_port_2
+    icon: "mdi:transmission-tower"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 5) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 32, value: 32}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 32, value: 0}
+
+  - platform: template
+    name: "AC Couple Enable"
+    id: sp2_ACCoupleEnable
+    device_id: smart_port_2
+    icon: "mdi:solar-power-variant"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 9) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 512, value: 512}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 512, value: 0}
+
+  - platform: template
+    name: "Power Shedding"
+    id: sp2_PowerShedding
+    device_id: smart_port_2
+    icon: "mdi:transmission-tower-off"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 13) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 8192, value: 8192}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 8192, value: 0}
+
+  - platform: template
+    name: "Smart Load Enable"
+    id: sp3_SmartLoadEnable
+    device_id: smart_port_3
+    icon: "mdi:power-plug-outline"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 2) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 4, value: 4}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 4, value: 0}
+
+  - platform: template
+    name: "Grid Always On"
+    id: sp3_GridAlwaysOn
+    device_id: smart_port_3
+    icon: "mdi:transmission-tower"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 6) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 64, value: 64}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 64, value: 0}
+
+  - platform: template
+    name: "AC Couple Enable"
+    id: sp3_ACCoupleEnable
+    device_id: smart_port_3
+    icon: "mdi:solar-power-variant"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 10) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 1024, value: 1024}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 1024, value: 0}
+
+  - platform: template
+    name: "Power Shedding"
+    id: sp3_PowerShedding
+    device_id: smart_port_3
+    icon: "mdi:transmission-tower-off"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 14) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 16384, value: 16384}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 16384, value: 0}
+
+  - platform: template
+    name: "Smart Load Enable"
+    id: sp4_SmartLoadEnable
+    device_id: smart_port_4
+    icon: "mdi:power-plug-outline"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 3) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 8, value: 8}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 8, value: 0}
+
+  - platform: template
+    name: "Grid Always On"
+    id: sp4_GridAlwaysOn
+    device_id: smart_port_4
+    icon: "mdi:transmission-tower"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 7) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 128, value: 128}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 128, value: 0}
+
+  - platform: template
+    name: "AC Couple Enable"
+    id: sp4_ACCoupleEnable
+    device_id: smart_port_4
+    icon: "mdi:solar-power-variant"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 11) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 2048, value: 2048}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 2048, value: 0}
+
+  - platform: template
+    name: "Power Shedding"
+    id: sp4_PowerShedding
+    device_id: smart_port_4
+    icon: "mdi:transmission-tower-off"
+    lambda: |-
+      if (!id(gbReg229_PortFunc).has_state()) return {};
+      return (bool) (((int) id(gbReg229_PortFunc).state >> 15) & 1);
+    turn_on_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 32768, value: 32768}
+    turn_off_action:
+      - script.execute: {id: gb_rmw, reg: 229, mask: 32768, value: 0}

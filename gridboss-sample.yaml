@@ -1,0 +1,23 @@
+#Sample ESPHome Builder config file to use this repo
+
+substitutions:
+  name: gridboss
+  friendly_name: GridBOSS
+
+logger:
+  level: INFO #VERBOSE INFO DEBUG
+  
+packages:
+  gridboss:
+    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
+    files:
+      - path: gridboss.yaml
+    ref: main
+    refresh: 0s
+
+esp32:
+  framework:
+    advanced:
+      flash_chip: generic
+      minimum_chip_revision: "3.1"
+      sram1_as_iram: true
