@@ -2406,16 +2406,21 @@ sensor:
     value_type: U_WORD
 
   # ---- IR 186-245 ----
-  # On the 18kPV (FAAB-1Bxx), lxp-firmware found no input-register fields at IR 186-245. Those addresses
-  # return a copy of HR 186-245 from the last holding-register read (IR 246-499 read 0). So the
-  # sensors below would show settings, not measurements, and are disabled by default.
+  # Per-leg and extra readings per the Modbus PDF. On the FlexBOSS (FAAB-2727) the ones checked so far
+  # are unused: they read a constant 0 while the matching total was well above 0.
+  # Checked against 24 h of HA history, 2026-12-22 to 2026-12-23:
+  #   IR 197/198 Inverter Power L1N/L2N     0 while IR 16 (on grid) ran at about 1000-3800 W
+  #   IR 199/200 Rectified Power L1N/L2N    0 while IR 17 (AC charging) held about 12000 W
+  #   IR 203/204 Grid Import Power L1N/L2N  0 while IR 27 (import) ran at about 2000-15000 W
+  # IR 193/194 (Grid Voltage L1N/L2N) also read 0 with the grid on (spot check); see IR 140/141.
+  # The unused power sensors are commented out below, not deleted, so this doesn't get repeated.
+  # Not checked yet, so left in but disabled by default: IR 195/196 (needs a running generator),
+  # 201/202 (needs grid export), 210 and 214-216.
+  #
+  # lxp-firmware says that on the 18kPV (FAAB-1Bxx) IR 186-245 return a copy of HR 186-245 from the
+  # last holding-register read. That was not seen on the FlexBOSS: IR 195, 197 and 198 read 0 while
+  # HR 195, 197 and 198 were 56 V, 90 % and 60 A.
   # https://github.com/jsharkey/lxp-firmware/blob/main/docs/wiring/ARM-UART5-dongle/topics/diagnostics.md
-  # To check on the FlexBOSS (FAAB-2727), enable a few and compare them with settings we already read:
-  #   IR 195 "Generator Voltage L1N" (x0.1) vs HR 195 "Generator Charge End Volt"
-  #   IR 197 "Inverter Power L1N"           vs HR 197 "Generator Charge End SOC"
-  #   IR 198 "Inverter Power L2N"           vs HR 198 "Generator Charge Current Limit"
-  # Matching values confirm the echo, and these entities can then be deleted. Grid Voltage L1N/L2N
-  # already moved to IR 140/141.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2477,7 +2482,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Generator Voltage L1N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: VgenL1N
     entity_category: diagnostic  # reported via GridBOSS
     register_type: read
@@ -2493,7 +2498,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Generator Voltage L2N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: VgenL2N
     entity_category: diagnostic  # reported via GridBOSS
     register_type: read
@@ -2505,59 +2510,59 @@ sensor:
     filters:
        - multiply: 0.1
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Inverter Power L1N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PinvL1N
-    register_type: read
-    address: 197
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 16. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Inverter Power L1N"
+  #   id: PinvL1N
+  #   register_type: read
+  #   address: 197
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Inverter Power L2N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PinvL2N
-    register_type: read
-    address: 198
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 16. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Inverter Power L2N"
+  #   id: PinvL2N
+  #   register_type: read
+  #   address: 198
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
     
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Rectified Power L1N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PrecL1N
-    register_type: read
-    address: 199
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 17. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Rectified Power L1N"
+  #   id: PrecL1N
+  #   register_type: read
+  #   address: 199
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
     
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Rectified Power L2N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PrecL2N
-    register_type: read
-    address: 200
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 17. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Rectified Power L2N"
+  #   id: PrecL2N
+  #   register_type: read
+  #   address: 200
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
         
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Export Power L1N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: PtogridL1N
     register_type: read
     address: 201
@@ -2569,7 +2574,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Grid Export Power L2N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: PtogridL2N
     register_type: read
     address: 202
@@ -2577,35 +2582,35 @@ sensor:
     device_class: power
     value_type: U_WORD
     
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Grid Import Power L1N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PtoUserL1N
-    register_type: read
-    address: 203
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 27. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Grid Import Power L1N"
+  #   id: PtoUserL1N
+  #   register_type: read
+  #   address: 203
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
         
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Grid Import Power L2N"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
-    id: PtoUserL2N
-    register_type: read
-    address: 204
-    unit_of_measurement: "W"
-    device_class: power
-    value_type: U_WORD
+  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 27. See the IR 186-245 note above.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Grid Import Power L2N"
+  #   id: PtoUserL2N
+  #   register_type: read
+  #   address: 204
+  #   unit_of_measurement: "W"
+  #   device_class: power
+  #   value_type: U_WORD
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Remaining Charge Time"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: RemainingChargeTime
     register_type: read
     address: 210
@@ -2618,7 +2623,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature INDC"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: Tindc
     register_type: read
     address: 214
@@ -2631,7 +2636,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature DCDCL"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: Tdcdcl
     register_type: read
     address: 215
@@ -2644,7 +2649,7 @@ sensor:
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "Temperature DCDCH"
-    disabled_by_default: true  # IR 186-245 echo holding registers on FAAB firmware, see note at IR 190
+    disabled_by_default: true  # not checked on the FlexBOSS, see the IR 186-245 note above
     id: Tdcdch
     register_type: read
     address: 216
