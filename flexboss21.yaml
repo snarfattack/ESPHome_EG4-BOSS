@@ -4792,6 +4792,8 @@ switch:
           set_bits: 0
           clear_bits: 0x0400
 
+  # EG4 portal label: "PV Charge Priority" (internal name FUNC_FORCED_CHG_EN, checked 2026-12-23).
+  # This is PV charge priority, not charging from the grid; that is "AC Charge Mode Enable".
   - platform: template
     name: "Forced Charge Enable"
     id: FuncEn_ForcedChgEn
@@ -5175,6 +5177,7 @@ switch:
           clear_bits: 0x0080
 
   #Generator mode is not enabled on the FlexBoss
+  # EG4 portal label: "Generator Boost" (internal name FUNC_GEN_PEAK_SHAVING, checked 2026-12-23).
   - platform: template
     name: "Generator Peak Shaving Mode"
     id: uFuncEn2_ubGenPeakShaving
