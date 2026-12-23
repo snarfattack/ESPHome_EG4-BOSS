@@ -3098,7 +3098,9 @@ select:
     address: 112
     value_type: U_WORD
     optionsmap: 
-      "No Parallel": 0
+      # Not used: the EG4 portal has no option for 0. A single inverter uses 1 ("1 Phase Master" in the
+      # portal; checked on the FlexBOSS21, 2026-12-23). lxp-firmware: on the 18kPV 0 means 2x208 master.
+      # "No Parallel": 0
       "Single Phase Parallel Primary": 1
       "Parallel Secondary": 2
       "3 Phase Primary": 3
