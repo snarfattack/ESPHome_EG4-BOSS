@@ -3946,7 +3946,7 @@ number:
     register_type: holding
     unit_of_measurement: "W"
     device_class: power
-    min_value: 0
+    min_value: 50  # EG4 portal: at least 50, no maximum shown
     step: 1
 
   #Don't see this exposed by EG4. seems to be set to 65486W
@@ -4509,6 +4509,78 @@ number:
     step: 1
     mode: box
 
+  # HR 201, 202, 227 and 228: registers per lxp-firmware (18kPV). NOT VERIFIED on the FlexBOSS21 yet: compare
+  # the readings with the EG4 portal before changing any of them from HA.
+
+  # Voltage versions of the PV priority (HR 75) and forced discharge (HR 83) SOC limits. They only apply
+  # when battery control is set to Volt. Portal: "PV Charge Priority Stop Volt", "Stop Discharge Volt 1".
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "PV Priority Charge Mode Volt Limit"
+    id: ChgFirstVoltLimit
+    address: 201
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 48.0  # EG4 portal range [48, 59]
+    max_value: 59.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Forced Discharge Mode Volt Limit"
+    id: ForcedDischgVoltLimit
+    address: 202
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 40.0  # EG4 portal range [40, 56]
+    max_value: 56.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  # Portal: "System Charge SOC Limit" and "System Charge Volt Limit". They stop charging from any source.
+  # 101 = no limit, so the batteries can keep charging and balance under SOC control. Don't lower the maximum.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "System Charge SOC Limit"
+    id: SystemChargeSOCLimit
+    address: 227
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 10  # EG4 portal range [10, 101]
+    max_value: 101
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "System Charge Volt Limit"
+    id: SystemChargeVoltLimit
+    address: 228
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 40.0  # EG4 portal range [40, 59.5]
+    max_value: 59.5
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -4803,7 +4875,7 @@ switch:
   # EG4 portal label: "PV Charge Priority" (internal name FUNC_FORCED_CHG_EN, checked 2026-12-23).
   # This is PV charge priority, not charging from the grid; that is "AC Charge Mode Enable".
   - platform: template
-    name: "Forced Charge Enable"
+    name: "PV Priority Charge Mode Enable"  # was "Forced Charge Enable"
     id: FuncEn_ForcedChgEn
     turn_on_action:
       - script.execute:
