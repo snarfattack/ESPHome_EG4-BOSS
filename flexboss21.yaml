@@ -4509,8 +4509,8 @@ number:
     step: 1
     mode: box
 
-  # HR 201, 202, 227 and 228: registers per lxp-firmware (18kPV). NOT VERIFIED on the FlexBOSS21 yet: compare
-  # the readings with the EG4 portal before changing any of them from HA.
+  # HR 201, 202, 227 and 228: registers per lxp-firmware (18kPV). Readings verified on the FlexBOSS21 (FAAB-2727)
+  # against the EG4 portal, 2026-12-23: 56 V, 40 V, 101 % and 57 V. Writing them from HA isn't tested yet.
 
   # Voltage versions of the PV priority (HR 75) and forced discharge (HR 83) SOC limits. They only apply
   # when battery control is set to Volt. Portal: "PV Charge Priority Stop Volt", "Stop Discharge Volt 1".
