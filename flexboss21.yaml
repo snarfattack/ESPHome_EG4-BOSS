@@ -3372,8 +3372,8 @@ number:
     register_type: holding
     unit_of_measurement: "V"
     device_class: voltage
-    min_value: 140.0
-    max_value: 500.0
+    min_value: 90.0  # EG4 portal range [90, 370]
+    max_value: 370.0
 
     step: 0.1
     # Scale the value for display (Read 900 -> Show 90.0)
@@ -3417,7 +3417,8 @@ number:
     unit_of_measurement: "kW"
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
-    min_value: 0
+    min_value: 0  # EG4 portal range [0, 25.5]
+    max_value: 25.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3431,7 +3432,7 @@ number:
     register_type: holding
     unit_of_measurement: "%"
     min_value: 0
-    max_value: 101
+    max_value: 101  # on purpose: the portal stops at 100, but EG4 documents 101 to force battery re-balancing
     step: 1  
 
   # --- AC Charge Times ---
@@ -3731,8 +3732,8 @@ number:
     register_type: holding
     unit_of_measurement: "V"
     device_class: voltage
-    min_value: 40.0
-    max_value: 52.0
+    min_value: 40.0  # EG4 portal range [40, 56]
+    max_value: 56.0
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3797,8 +3798,8 @@ number:
     address: 105
     register_type: holding
     unit_of_measurement: "%"
-    min_value: 0
-    max_value: 100
+    min_value: 0  # EG4 portal range [0, 90]
+    max_value: 90
     step: 1
 
   #these appear unused
@@ -4040,8 +4041,8 @@ number:
     address: 125
     register_type: holding
     unit_of_measurement: "%"
-    min_value: 0
-    max_value: 100
+    min_value: 0  # EG4 portal range [0, 90]
+    max_value: 90
     step: 1
 
   # this value is changing... not sure what it does.
@@ -4217,8 +4218,8 @@ number:
     name: "AC Charge Mode Volt Start"
     id: ACChgStartVolt
     address: 158
-    min_value: 38.5
-    max_value: 52.0
+    min_value: 40.0  # EG4 portal range [40, 57]
+    max_value: 57.0
     register_type: holding
     device_class: voltage
     unit_of_measurement: "V"    
@@ -4233,7 +4234,7 @@ number:
     name: "AC Charge Mode Volt Stop"
     id: ACChgEndVolt
     address: 159
-    min_value: 48.0
+    min_value: 42.0  # EG4 portal range [42, 59]
     max_value: 59.0
     register_type: holding
     device_class: voltage
@@ -4251,8 +4252,8 @@ number:
     address: 160
     register_type: holding
     unit_of_measurement: "%"
-    min_value: 0
-    max_value: 90
+    min_value: 0  # EG4 portal range [0, 100]
+    max_value: 100
     step: 1  
 
   #already defined in address 67...  This is unused  
@@ -4434,8 +4435,8 @@ number:
     value_type: U_WORD
     unit_of_measurement: "V"
     device_class: voltage
-    min_value: 38.4
-    max_value: 52.0
+    min_value: 40.0  # EG4 portal range [40, 57]
+    max_value: 57.0
     step: 0.1
     mode: box
     lambda: "return x * 0.1;"
@@ -4451,7 +4452,7 @@ number:
     value_type: U_WORD
     unit_of_measurement: "V"
     device_class: voltage
-    min_value: 48.0
+    min_value: 42.0  # EG4 portal range [42, 59]
     max_value: 59.0
     step: 0.1
     mode: box
@@ -4467,8 +4468,8 @@ number:
     register_type: holding
     value_type: U_WORD
     unit_of_measurement: "%"
-    min_value: 0
-    max_value: 90
+    min_value: 0  # EG4 portal range [0, 100]
+    max_value: 100
     step: 1
     mode: box
 
@@ -4481,7 +4482,7 @@ number:
     register_type: holding
     value_type: U_WORD
     unit_of_measurement: "%"
-    min_value: 20
+    min_value: 0  # EG4 portal range [0, 100]
     max_value: 100
     step: 1
     mode: box
