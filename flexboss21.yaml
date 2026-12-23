@@ -3518,7 +3518,8 @@ number:
     unit_of_measurement: "kW"
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
-    min_value: 0
+    min_value: 0  # EG4 portal range [0, 25.5]
+    max_value: 25.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3618,7 +3619,8 @@ number:
     unit_of_measurement: "kW"
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
-    min_value: 0
+    min_value: 0  # EG4 portal range [0, 25.5]
+    max_value: 25.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3774,7 +3776,8 @@ number:
     unit_of_measurement: "kW"
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
-    min_value: 0
+    min_value: 0  # EG4 portal range [0, 25.5]
+    max_value: 25.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -4406,6 +4409,8 @@ number:
     register_type: holding
     unit_of_measurement: "kW"
     device_class: power
+    min_value: 0  # EG4 portal range [0, 6553.5]
+    max_value: 6553.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -4420,6 +4425,8 @@ number:
     register_type: holding
     unit_of_measurement: "kW"
     device_class: power
+    min_value: 0  # EG4 portal range [0, 6553.5]
+    max_value: 6553.5
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -4498,7 +4505,7 @@ number:
     unit_of_measurement: "A"
     device_class: current
     min_value: 0
-    max_value: 400
+    max_value: 400  # the portal allows up to 4000 A, not raised: 400 A is already plenty
     step: 1
     mode: box
 
