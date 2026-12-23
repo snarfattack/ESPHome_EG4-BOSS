@@ -1942,6 +1942,8 @@ sensor:
 
   # IR 140/141: grid leg voltages (LCD VgridL1N / VgridL2N). Was "AFCI current CH1/CH2" here, and
   # Grid Voltage L1N/L2N used to read IR 193/194. Name and id are kept, so HA keeps the entity.
+  # Verified on the FlexBOSS (FAAB-2727) on 2026-12-23: both read 0 V with the grid off and about
+  # 115 V each with it back on.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2665,32 +2667,6 @@ sensor:
     id: comVer
     accuracy_decimals: 0
 
-  # Read-only views of HR 110 for comparing CT Sample Ratio changes (portal or the select) against the raw
-  # register. Published from FuncEn1_RawValue. They write nothing. The CT Sample Ratio select is the
-  # control; it matches the EG4 portal's 5 options for the FlexBOSS21.
-  # lxp-firmware (18kPV) says bits 5-6 = grid CT ratio (0-2) and bits 12-13 = PV CT ratio. That doesn't
-  # fit the FlexBOSS21 portal's 1/4000 and 1/6000, so these sensors are here to find out what the
-  # FlexBOSS actually does.
-  - platform: template
-    name: "HR110 Raw"
-    id: hr110_raw
-    entity_category: diagnostic
-    accuracy_decimals: 0
-    update_interval: never
-
-  - platform: template
-    name: "HR110 Bits 5-6"
-    id: hr110_b5_6
-    entity_category: diagnostic
-    accuracy_decimals: 0
-    update_interval: never
-
-  - platform: template
-    name: "HR110 Bits 12-13"
-    id: hr110_b12_13
-    entity_category: diagnostic
-    accuracy_decimals: 0
-    update_interval: never
     
 
               
@@ -2990,25 +2966,6 @@ text_sensor:
 
       return serial;  
 
-  # Read-only HR 110 watch for the CT ratio test: read every 10 s on the inv_read controller (one extra
-  # 1-register holding read per poll), shown as hex plus the CT-related bit fields, e.g.
-  # "0x0420 b5-6=1 b12-13=0". It writes nothing. Remove it once the CT mapping is settled.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    name: "HR110 Watch"
-    id: hr110_watch
-    entity_category: diagnostic
-    icon: "mdi:hexadecimal"
-    register_type: holding
-    address: 110
-    raw_encode: HEXBYTES
-    lambda: |-
-      if (x.size() < 4) return {};
-      uint16_t v = (uint16_t) strtoul(x.substr(0, 4).c_str(), nullptr, 16);
-      char buf[40];
-      snprintf(buf, sizeof(buf), "0x%04X b5-6=%u b12-13=%u", v, (v >> 5) & 0x3, (v >> 12) & 0x3);
-      return std::string(buf);
-
   - platform: template
     name: "Grid Detected Phases"
     id: SetComposedPhase_onGridDetectedPhase
@@ -3074,6 +3031,12 @@ select:
           set_bits: !lambda 'return id(FuncEn1_L2NCTReuse).index_of(x).value_or(0) << 8;'
           clear_bits: 0x0300
 
+  # HR 110 bits 5-6 are the low two bits of the option index and bit 12 is the third.
+  # Verified on the FlexBOSS21 (FAAB-2727) on 2026-12-23 by setting each option in the EG4 portal
+  # and reading back HR 110 (the other bits stayed at 0x0400):
+  #   1/1000 = 0x0400   1/3000 = 0x0420   1/2000 = 0x0440   1/4000 = 0x0460   1/6000 = 0x1400
+  # lxp-firmware describes the 18kPV differently: bits 5-6 accept only 0-2 (no 1/4000), and bits
+  # 12-13 are a separate PV CT ratio. That does not match the FlexBOSS21.
   - platform: template
     name: "CT Sample Ratio"
     id: FuncEn1_CTSampleRatio
@@ -3910,12 +3873,6 @@ number:
             int i = ((int)x >> 5 & 3) | ((int)x >> 10 & 12);
             auto opts = id(FuncEn1_CTSampleRatio).at(i);
             if (opts.has_value()) { id(FuncEn1_CTSampleRatio).publish_state(opts.value()); }
-        # Read-only comparison sensors (see "HR110 Raw" in sensor:). Added, nothing above changed.
-        - lambda: |-
-            uint16_t v = (uint16_t)x;
-            id(hr110_raw).publish_state(v);
-            id(hr110_b5_6).publish_state((v >> 5) & 0x3);
-            id(hr110_b12_13).publish_state((v >> 12) & 0x3);
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
