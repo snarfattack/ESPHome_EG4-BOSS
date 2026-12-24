@@ -194,18 +194,6 @@ binary_sensor:
   # ---- Read-only status bits, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
   # From a trace of our own firmware (FAAB-2727): lxp-firmware docs/67-flexboss21-faab-2727.md. The bit names
   # come from pylxpweb's register map. Read-only on purpose: compare with the portal before adding any control.
-  # HR 110 bit 14 is the portal's "Off-Grid Mode" (FUNC_GREEN_EN), with time windows in HR 269-274. See the
-  # "Off-Grid Mode" switch for what it does.
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Off-Grid Mode Enabled"
-    id: OffGridModeEnabled
-    entity_category: diagnostic
-    register_type: holding
-    address: 110
-    bitmask: 0x4000
-
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -4858,7 +4846,7 @@ number:
     write_lambda: "return x * 10.0;"
 
   # Off-Grid Mode windows (HR 269-274), set through the "Off-Grid Mode T1-T3" times below. Same packed format as the
-  # AC charge windows. NOT VERIFIED against the EG4 portal yet.
+  # AC charge windows. Verified against the EG4 portal, 2026-12-23: all six times matched with different values.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -5410,17 +5398,34 @@ switch:
   # help says: "It is for absolute zero-export, when there is an AC connection. When enabled, the battery discharges
   # power to load first and the grid will not assist in powering loads and the batteries will not charge from AC
   # unless 'AC charge' is enabled." Its time windows are HR 269-274.
-  # Hidden until it's tested. NOT KNOWN: whether it opens the grid relay, and whether windows of all 00:00 mean never
-  # or all day. "Off-Grid Mode Enabled" shows its state.
+  # NOT KNOWN yet: whether it opens the grid relay, and whether windows of all 00:00 mean never or all day. Until
+  # that's tested, it won't turn on from HA while every window is 00:00. The bit is verified: enabling it in the
+  # portal set it here (2026-12-23).
+  # CAREFUL: if the current time is inside a window, expect it to take effect at once. T1 was found set to
+  # 00:00-23:59, which is all day.
   - platform: template
     name: "Off-Grid Mode"
     id: FuncEn1_ubAbsoluteZeroExport
-    internal: true
+    icon: "mdi:transmission-tower-off"
     turn_on_action:
-      - script.execute:
-          id: rmw_FuncEn1_RawValue
-          set_bits: 0x4000
-          clear_bits: 0
+      - if:
+          condition:
+            lambda: |-
+              // Unread values are NAN, which must not count as a window.
+              for (float v : {id(OffGridModeStart1Raw).state, id(OffGridModeEnd1Raw).state, id(OffGridModeStart2Raw).state,
+                              id(OffGridModeEnd2Raw).state, id(OffGridModeStart3Raw).state, id(OffGridModeEnd3Raw).state}) {
+                if (v > 0) return true;
+              }
+              return false;
+          then:
+            - script.execute:
+                id: rmw_FuncEn1_RawValue
+                set_bits: 0x4000
+                clear_bits: 0
+          else:
+            - logger.log:
+                level: WARN
+                format: "Off-Grid Mode not turned on: set a time window first"
     turn_off_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -6110,7 +6115,7 @@ datetime:
                   value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
 
   # --- Off-Grid Mode Times ---
-  # NOT VERIFIED against the EG4 portal yet. It's not known whether all windows at 00:00 mean never or all day, so
+  # Verified against the EG4 portal, 2026-12-23. It's not known whether all windows at 00:00 mean never or all day, so
   # don't leave them all at 00:00 while Off-Grid Mode is on.
   - platform: template
     id: OffGridModeStart1
