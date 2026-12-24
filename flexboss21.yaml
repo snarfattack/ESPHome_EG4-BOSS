@@ -191,6 +191,63 @@ binary_sensor:
     entity_category: diagnostic
     #Published from Sensor, register 77
     
+  # ---- Read-only status bits, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
+  # From a trace of our own firmware (FAAB-2727): lxp-firmware docs/67-flexboss21-faab-2727.md. The bit names
+  # come from pylxpweb's register map. Read-only on purpose: compare with the portal before adding any control.
+  # HR 110 bit 14 is the portal's "Off-Grid Mode" (FUNC_GREEN_EN), with time windows in HR 269-274. See the
+  # "Off-Grid Mode" switch for what it does.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Off-Grid Mode Enabled"
+    id: OffGridModeEnabled
+    entity_category: diagnostic
+    register_type: holding
+    address: 110
+    bitmask: 0x4000
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Quick Charge Active"
+    id: QuickChargeActive
+    entity_category: diagnostic
+    register_type: holding
+    address: 233
+    bitmask: 0x0001
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Battery Backup Mode Enabled"
+    id: BatteryBackupEnabled
+    entity_category: diagnostic
+    register_type: holding
+    address: 233
+    bitmask: 0x0002
+
+  # When on, a weekly table (HR 500-723) is said to replace the daily time windows (HR 68-89), so the T1-T3
+  # times, including the ones Predbat writes, would do nothing.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Weekly Schedule Enabled"
+    id: WeeklyScheduleEnabled
+    entity_category: diagnostic
+    register_type: holding
+    address: 233
+    bitmask: 0x0008
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Sporadic Charge Enabled"
+    id: SporadicChargeEnabled
+    entity_category: diagnostic
+    register_type: holding
+    address: 233
+    bitmask: 0x1000
+
   # IR 144 AFCI bit sensors removed: on FAAB firmware IR 144 holds two limit-reason codes (see sensor: IR 140-152).
 
 sensor:
@@ -2444,11 +2501,14 @@ sensor:
   #   IR 199/200 Rectified Power L1N/L2N    0 while IR 17 (AC charging) held about 12000 W
   #   IR 201/202 Grid Export Power L1N/L2N  0 while IR 26 (export) peaked at about 1500 W
   #   IR 203/204 Grid Import Power L1N/L2N  0 while IR 27 (import) ran at about 2000-15000 W
-  #   IR 210     Remaining Charge Time      0 since 2026-12-15, including a 12000 W AC charge
+  #   IR 210     Remaining Charge Time      0 since 2026-12-15, including a 12000 W AC charge. Not unused after
+  #                                         all: it's the quick charge countdown, so it's back in below.
   #   IR 214-216 Temp INDC, DCDCL, DCDCH    raw 0 (0 °C / 32 °F) constantly
   # IR 193/194 (Grid Voltage L1N/L2N) also read 0 with the grid on (spot check); see IR 140/141.
   # The unused sensors are commented out below, not deleted, so this doesn't get repeated.
-  # Not checked yet, so left in but disabled by default: IR 195/196 (needs a running generator).
+  # Not checked yet, so left in but disabled by default: IR 195/196 (needs a running generator). A trace of this
+  # firmware says they aren't served and always read 0, like IR 186, 187, 190-192 and 205
+  # (lxp-firmware docs/67-flexboss21-faab-2727.md).
   #
   # lxp-firmware says that on the 18kPV (FAAB-1Bxx) IR 186-245 return a copy of HR 186-245 from the
   # last holding-register read. That was not seen on the FlexBOSS: IR 195, 197 and 198 read 0 while
@@ -2639,18 +2699,20 @@ sensor:
   #   device_class: power
   #   value_type: U_WORD
 
-  # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. See the IR 186-245 note above.
-  # - platform: modbus_controller
-  #   modbus_controller_id: inv_read
-  #   reuse_previous_range: true
-  #   name: "Remaining Charge Time"
-  #   id: RemainingChargeTime
-  #   register_type: read
-  #   address: 210
-  #   accuracy_decimals: 0
-  #   value_type: U_DWORD_R
-  #   unit_of_measurement: 's'
-  #   device_class: duration
+  # Quick charge countdown. It was commented out as unused because it read 0 for days, but that's because it
+  # only counts during a quick charge, not a normal AC charge (lxp-firmware docs/67-flexboss21-faab-2727.md).
+  # It was read as two registers; IR 211 isn't served, so it's one. NOT VERIFIED until it's seen counting down.
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Remaining Charge Time"
+    id: RemainingChargeTime
+    register_type: read
+    address: 210
+    accuracy_decimals: 0
+    value_type: U_WORD
+    unit_of_measurement: 's'
+    device_class: duration
 
   # CONFIRMED UNUSED on the FlexBOSS (FAAB-2727), always 0. Use IR 64-66 and 108. See the IR 186-245 note above.
   # - platform: modbus_controller
@@ -2692,6 +2754,107 @@ sensor:
   #   state_class: measurement
 
 #Holding Registers ***************************************************************
+
+  # ---- Read-only settings, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
+  # Registers from a trace of FAAB-2727 (lxp-firmware docs/67-flexboss21-faab-2727.md), names from pylxpweb.
+  # Read-only on purpose: compare with the portal before turning any of them into a control.
+
+  # Quick charge length. The inverter sets it to 60 when quick charge starts and 0 when it stops.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Quick Charge Duration"
+    id: QuickChargeDuration
+    entity_category: diagnostic
+    register_type: holding
+    address: 234
+    value_type: U_WORD
+    unit_of_measurement: "min"
+    device_class: duration
+
+  # Settings for "Grid Peak Shaving Mode" (HR 179 bit 7). The inverter refuses writes to the two powers while
+  # that mode is off. The 0.1 kW scale is from the firmware trace; no non-zero value has been seen yet.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Power 1"
+    id: GridPeakShavingPower1
+    entity_category: diagnostic
+    register_type: holding
+    address: 206
+    value_type: U_WORD
+    unit_of_measurement: "kW"
+    device_class: power
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving SOC 1"
+    id: GridPeakShavingSOC1
+    entity_category: diagnostic
+    register_type: holding
+    address: 207
+    value_type: U_WORD
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Volt 1"
+    id: GridPeakShavingVolt1
+    entity_category: diagnostic
+    register_type: holding
+    address: 208
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Power 2"
+    id: GridPeakShavingPower2
+    entity_category: diagnostic
+    register_type: holding
+    address: 232
+    value_type: U_WORD
+    unit_of_measurement: "kW"
+    device_class: power
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving SOC 2"
+    id: GridPeakShavingSOC2
+    entity_category: diagnostic
+    register_type: holding
+    address: 218
+    value_type: U_WORD
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Volt 2"
+    id: GridPeakShavingVolt2
+    entity_category: diagnostic
+    register_type: holding
+    address: 219
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    accuracy_decimals: 1
+    filters:
+      - multiply: 0.1
 
   # published from text sensor for register 7
   - platform: template
@@ -3004,6 +3167,109 @@ text_sensor:
 
       return serial;  
 
+  # ---- Read-only time windows, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
+  # From lxp-firmware docs/67-flexboss21-faab-2727.md. Hour in the low byte, minute in the high byte,
+  # like the AC charge windows. Grid peak shaving and generator run (HR 256-259).
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving T1 Start"
+    id: GridPeakShavingStart1
+    entity_category: diagnostic
+    register_type: holding
+    address: 209
+    response_size: 2
+    raw_encode: NONE
+    lambda: &packed_time_lambda |-
+      if (item->offset + 1 >= data.size()) return {};
+      char buf[8];
+      snprintf(buf, sizeof(buf), "%02u:%02u", (unsigned) data[item->offset + 1], (unsigned) data[item->offset]);
+      return std::string(buf);
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving T1 Stop"
+    id: GridPeakShavingStop1
+    entity_category: diagnostic
+    register_type: holding
+    address: 210
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving T2 Start"
+    id: GridPeakShavingStart2
+    entity_category: diagnostic
+    register_type: holding
+    address: 211
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving T2 Stop"
+    id: GridPeakShavingStop2
+    entity_category: diagnostic
+    register_type: holding
+    address: 212
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  # HR 256 starts a new read: joining it to the previous one would pass the 125-register limit.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "Generator Run T1 Start"
+    id: GeneratorRunStart1
+    entity_category: diagnostic
+    register_type: holding
+    address: 256
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Run T1 Stop"
+    id: GeneratorRunStop1
+    entity_category: diagnostic
+    register_type: holding
+    address: 257
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Run T2 Start"
+    id: GeneratorRunStart2
+    entity_category: diagnostic
+    register_type: holding
+    address: 258
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Generator Run T2 Stop"
+    id: GeneratorRunStop2
+    entity_category: diagnostic
+    register_type: holding
+    address: 259
+    response_size: 2
+    raw_encode: NONE
+    lambda: *packed_time_lambda
+
   - platform: template
     name: "Grid Detected Phases"
     id: SetComposedPhase_onGridDetectedPhase
@@ -3253,29 +3519,20 @@ select:
           set_bits: !lambda 'return (atoi(x.c_str()) & 0x1F) << 10;'
           clear_bits: 0x7C00
 
+  # HR 179 bits 9 (charge) and 10 (discharge). Two selects until 2026-12-23, "Battery Charge Control" and "Battery
+  # discharge Control", merged because the inverter always keeps both bits equal: changing either one, in the EG4
+  # portal or from HA, changed the other (tested 2026-12-23, also in lxp-firmware docs/67-flexboss21-faab-2727.md).
   - platform: template
-    name: "Battery Charge Control"
-    id: uFuncEn2_ubBatChgcontrol
+    name: "Battery Charge-Discharge Control"
+    id: uFuncEn2_ubBatChgDischgcontrol
     options: 
       - "SOC"
       - "Volt"
     set_action: 
       - script.execute:
           id: rmw_uFuncEn2_RawValue
-          set_bits: !lambda 'return (id(uFuncEn2_ubBatChgcontrol).index_of(x).value_or(0) & 0x01) << 9;'
-          clear_bits: 0x0200
-
-  - platform: template
-    name: "Battery discharge Control"
-    id: uFuncEn2_ubBatDischgcontrol
-    options: 
-      - "SOC"
-      - "Volt"
-    set_action: 
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: !lambda 'return (id(uFuncEn2_ubBatDischgcontrol).index_of(x).value_or(0) & 0x01) << 10;'
-          clear_bits: 0x0400
+          set_bits: !lambda 'return id(uFuncEn2_ubBatChgDischgcontrol).index_of(x).value_or(0) == 1 ? 0x0600 : 0;'
+          clear_bits: 0x0600
 
   #FlexBoss doesn't have this port
   - platform: template
@@ -4142,6 +4399,8 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
     
+  # A trace of FAAB-2727 says HR 147 isn't served, so it always reads 0
+  # (lxp-firmware docs/67-flexboss21-faab-2727.md). Kept to check during the YamBMS work.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -4598,6 +4857,80 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;"
 
+  # Off-Grid Mode windows (HR 269-274), set through the "Off-Grid Mode T1-T3" times below. Same packed format as the
+  # AC charge windows. NOT VERIFIED against the EG4 portal yet.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeStart1Raw
+    address: 269
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeStart1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeEnd1Raw
+    address: 270
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeEnd1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeStart2Raw
+    address: 271
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeStart2
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeEnd2Raw
+    address: 272
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeEnd2
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeStart3Raw
+    address: 273
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeStart3
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: OffGridModeEnd3Raw
+    address: 274
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: OffGridModeEnd3
+
   #Intentionally skipping 178 as it appears unused and no documentation for what it may do.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -4692,12 +5025,8 @@ number:
           state: !lambda 'return (bool)((int)x & (1 << 8));'   
       - lambda: |-
           int val = ((int)x >> 9) & 0x01;
-          auto option = id(uFuncEn2_ubBatChgcontrol).at(val);
-          if (option.has_value()) { id(uFuncEn2_ubBatChgcontrol).publish_state(option.value()); }
-      - lambda: |-
-          int val = ((int)x >> 10) & 0x01;
-          auto option = id(uFuncEn2_ubBatDischgcontrol).at(val);
-          if (option.has_value()) { id(uFuncEn2_ubBatDischgcontrol).publish_state(option.value()); }          
+          auto option = id(uFuncEn2_ubBatChgDischgcontrol).at(val);
+          if (option.has_value()) { id(uFuncEn2_ubBatChgDischgcontrol).publish_state(option.value()); }
       - switch.template.publish:
           id: uFuncEn2_ubACcoupling
           state: !lambda 'return (bool)((int)x & (1 << 11));'   
@@ -4969,6 +5298,8 @@ switch:
           set_bits: 0
           clear_bits: 0x0001
 
+  # CAREFUL: per a trace of FAAB-2727, turning this on also clears HR 21 bit 15, HR 103 (maximum export power) and
+  # HR 179 bit 3 (Forced Discharge Mode Export PV Only). Turning it off doesn't restore them. Not tested here.
   - platform: template
     name: "Grid Sell Fast Zero Export"
     id: FuncEn1_ubFastZeroExport
@@ -5075,9 +5406,14 @@ switch:
           set_bits: 0
           clear_bits: 0x0800
 
-  #no clue what this may be for
+  # Was "Absolute Zero Export". The EG4 portal calls it "Off-Grid Mode" (FUNC_GREEN_EN, checked 2026-12-23), and its
+  # help says: "It is for absolute zero-export, when there is an AC connection. When enabled, the battery discharges
+  # power to load first and the grid will not assist in powering loads and the batteries will not charge from AC
+  # unless 'AC charge' is enabled." Its time windows are HR 269-274.
+  # Hidden until it's tested. NOT KNOWN: whether it opens the grid relay, and whether windows of all 00:00 mean never
+  # or all day. "Off-Grid Mode Enabled" shows its state.
   - platform: template
-    name: "Absolute Zero Export"
+    name: "Off-Grid Mode"
     id: FuncEn1_ubAbsoluteZeroExport
     internal: true
     turn_on_action:
@@ -5771,4 +6107,151 @@ datetime:
             then:
               - number.set:
                   id: ForcedDischgEnd3Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  # --- Off-Grid Mode Times ---
+  # NOT VERIFIED against the EG4 portal yet. It's not known whether all windows at 00:00 mean never or all day, so
+  # don't leave them all at 00:00 while Off-Grid Mode is on.
+  - platform: template
+    id: OffGridModeStart1
+    name: "Off-Grid Mode T1 Start"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeStart1Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeStart1Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeStart1Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeStart1Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: OffGridModeEnd1
+    name: "Off-Grid Mode T1 Stop"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeEnd1Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeEnd1Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeEnd1Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeEnd1Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: OffGridModeStart2
+    name: "Off-Grid Mode T2 Start"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeStart2Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeStart2Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeStart2Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeStart2Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: OffGridModeEnd2
+    name: "Off-Grid Mode T2 Stop"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeEnd2Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeEnd2Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeEnd2Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeEnd2Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: OffGridModeStart3
+    name: "Off-Grid Mode T3 Start"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeStart3Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeStart3Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeStart3Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeStart3Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: OffGridModeEnd3
+    name: "Off-Grid Mode T3 Stop"
+    type: time
+    lambda: |-
+      if (!id(OffGridModeEnd3Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(OffGridModeEnd3Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(OffGridModeEnd3Raw).state;
+            then:
+              - number.set:
+                  id: OffGridModeEnd3Raw
                   value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
