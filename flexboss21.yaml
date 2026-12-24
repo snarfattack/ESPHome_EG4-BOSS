@@ -2760,90 +2760,6 @@ sensor:
     unit_of_measurement: "min"
     device_class: duration
 
-  # Settings for "Grid Peak Shaving Mode" (HR 179 bit 7). The inverter refuses writes to the two powers while
-  # that mode is off. The 0.1 kW scale is from the firmware trace; no non-zero value has been seen yet.
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving Power 1"
-    id: GridPeakShavingPower1
-    entity_category: diagnostic
-    register_type: holding
-    address: 206
-    value_type: U_WORD
-    unit_of_measurement: "kW"
-    device_class: power
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving SOC 1"
-    id: GridPeakShavingSOC1
-    entity_category: diagnostic
-    register_type: holding
-    address: 207
-    value_type: U_WORD
-    unit_of_measurement: "%"
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving Volt 1"
-    id: GridPeakShavingVolt1
-    entity_category: diagnostic
-    register_type: holding
-    address: 208
-    value_type: U_WORD
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving Power 2"
-    id: GridPeakShavingPower2
-    entity_category: diagnostic
-    register_type: holding
-    address: 232
-    value_type: U_WORD
-    unit_of_measurement: "kW"
-    device_class: power
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving SOC 2"
-    id: GridPeakShavingSOC2
-    entity_category: diagnostic
-    register_type: holding
-    address: 218
-    value_type: U_WORD
-    unit_of_measurement: "%"
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving Volt 2"
-    id: GridPeakShavingVolt2
-    entity_category: diagnostic
-    register_type: holding
-    address: 219
-    value_type: U_WORD
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
-    filters:
-      - multiply: 0.1
-
   # published from text sensor for register 7
   - platform: template
     name: "Version Cntl"
@@ -3157,59 +3073,7 @@ text_sensor:
 
   # ---- Read-only time windows, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
   # From lxp-firmware docs/67-flexboss21-faab-2727.md. Hour in the low byte, minute in the high byte,
-  # like the AC charge windows. Grid peak shaving and generator run (HR 256-259).
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving T1 Start"
-    id: GridPeakShavingStart1
-    entity_category: diagnostic
-    register_type: holding
-    address: 209
-    response_size: 2
-    raw_encode: NONE
-    lambda: &packed_time_lambda |-
-      if (item->offset + 1 >= data.size()) return {};
-      char buf[8];
-      snprintf(buf, sizeof(buf), "%02u:%02u", (unsigned) data[item->offset + 1], (unsigned) data[item->offset]);
-      return std::string(buf);
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving T1 Stop"
-    id: GridPeakShavingStop1
-    entity_category: diagnostic
-    register_type: holding
-    address: 210
-    response_size: 2
-    raw_encode: NONE
-    lambda: *packed_time_lambda
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving T2 Start"
-    id: GridPeakShavingStart2
-    entity_category: diagnostic
-    register_type: holding
-    address: 211
-    response_size: 2
-    raw_encode: NONE
-    lambda: *packed_time_lambda
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Grid Peak Shaving T2 Stop"
-    id: GridPeakShavingStop2
-    entity_category: diagnostic
-    register_type: holding
-    address: 212
-    response_size: 2
-    raw_encode: NONE
-    lambda: *packed_time_lambda
-
+  # like the AC charge windows. Generator run (HR 256-259).
   # HR 256 starts a new read: joining it to the previous one would pass the 125-register limit.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -3220,7 +3084,11 @@ text_sensor:
     address: 256
     response_size: 2
     raw_encode: NONE
-    lambda: *packed_time_lambda
+    lambda: &packed_time_lambda |-
+      if (item->offset + 1 >= data.size()) return {};
+      char buf[8];
+      snprintf(buf, sizeof(buf), "%02u:%02u", (unsigned) data[item->offset + 1], (unsigned) data[item->offset]);
+      return std::string(buf);
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -4845,6 +4713,156 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;"
 
+  # Settings for "Grid Peak Shaving Mode" (HR 179 bit 7). Readings verified against the EG4 portal, 2026-12-23: 50 %,
+  # 52 V, T1 01:02-02:01 (both powers were 0, so their 0.1 kW scale isn't confirmed). Writing from HA isn't tested.
+  # The powers are the most to take from the grid. The inverter is said to refuse them while the mode is off, so
+  # they'd jump back to the old value. SOC and Volt are where peak shaving starts (at or below).
+  # Ranges match the EG4 portal (2026-12-23). The meanings are from lxp-firmware topics/grid-power.md, for other models.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Power 1"
+    id: GridPeakShavingPower1
+    address: 206
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "kW"
+    device_class: power
+    min_value: 0
+    max_value: 25.5
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving SOC 1"
+    id: GridPeakShavingSOC1
+    address: 207
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Volt 1"
+    id: GridPeakShavingVolt1
+    address: 208
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 40.0
+    max_value: 59.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Power 2"
+    id: GridPeakShavingPower2
+    address: 232
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "kW"
+    device_class: power
+    min_value: 0
+    max_value: 25.5
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving SOC 2"
+    id: GridPeakShavingSOC2
+    address: 218
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: box
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Peak Shaving Volt 2"
+    id: GridPeakShavingVolt2
+    address: 219
+    register_type: holding
+    value_type: U_WORD
+    unit_of_measurement: "V"
+    device_class: voltage
+    min_value: 40.0
+    max_value: 59.0
+    step: 0.1
+    mode: box
+    lambda: "return x * 0.1;"
+    write_lambda: "return x * 10.0;"
+
+  # Grid Peak Shaving windows, set through the "Grid Peak Shaving T1-T2" times below.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: GridPeakShavingStart1Raw
+    address: 209
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: GridPeakShavingStart1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: GridPeakShavingEnd1Raw
+    address: 210
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: GridPeakShavingEnd1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: GridPeakShavingStart2Raw
+    address: 211
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: GridPeakShavingStart2
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    id: GridPeakShavingEnd2Raw
+    address: 212
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - component.update: GridPeakShavingEnd2
+
   # Off-Grid Mode windows (HR 269-274), set through the "Off-Grid Mode T1-T3" times below. Same packed format as the
   # AC charge windows. Verified against the EG4 portal, 2026-12-23: all six times matched with different values.
   - platform: modbus_controller
@@ -6259,4 +6277,101 @@ datetime:
             then:
               - number.set:
                   id: OffGridModeEnd3Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  # --- Grid Peak Shaving Times ---
+  - platform: template
+    id: GridPeakShavingStart1
+    name: "Grid Peak Shaving T1 Start"
+    type: time
+    lambda: |-
+      if (!id(GridPeakShavingStart1Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(GridPeakShavingStart1Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(GridPeakShavingStart1Raw).state;
+            then:
+              - number.set:
+                  id: GridPeakShavingStart1Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: GridPeakShavingEnd1
+    name: "Grid Peak Shaving T1 Stop"
+    type: time
+    lambda: |-
+      if (!id(GridPeakShavingEnd1Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(GridPeakShavingEnd1Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(GridPeakShavingEnd1Raw).state;
+            then:
+              - number.set:
+                  id: GridPeakShavingEnd1Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: GridPeakShavingStart2
+    name: "Grid Peak Shaving T2 Start"
+    type: time
+    lambda: |-
+      if (!id(GridPeakShavingStart2Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(GridPeakShavingStart2Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(GridPeakShavingStart2Raw).state;
+            then:
+              - number.set:
+                  id: GridPeakShavingStart2Raw
+                  value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
+
+  - platform: template
+    id: GridPeakShavingEnd2
+    name: "Grid Peak Shaving T2 Stop"
+    type: time
+    lambda: |-
+      if (!id(GridPeakShavingEnd2Raw).has_state()) return {};
+      uint16_t val = (uint16_t)id(GridPeakShavingEnd2Raw).state;
+      esphome::ESPTime time_val;
+      time_val.hour = (uint8_t)(val & 0xFF);
+      time_val.minute = (uint8_t)(val >> 8);
+      time_val.second = 0;
+      return time_val;
+    set_action:
+      then:
+        - if:
+            condition:
+              lambda: |-
+                uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
+                return new_raw != (uint16_t)id(GridPeakShavingEnd2Raw).state;
+            then:
+              - number.set:
+                  id: GridPeakShavingEnd2Raw
                   value: !lambda "return (uint16_t)((x.minute << 8) | (x.hour & 0xFF));"
