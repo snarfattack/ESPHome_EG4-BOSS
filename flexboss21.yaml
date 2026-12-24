@@ -147,6 +147,28 @@ script:
             - logger.log:
                 level: WARN
                 format: "rmw_uFuncEn2_RawValue: register not read yet, write skipped"
+  # Read-modify-write for holding register "FuncEn4_RawValue". Re-reads the holding registers first so the
+  # write is based on the inverter's current value, not a cached one that another integration
+  # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
+  - id: rmw_FuncEn4_RawValue
+    mode: queued
+    parameters:
+      set_bits: int
+      clear_bits: int
+    then:
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - if:
+          condition:
+            lambda: 'return id(FuncEn4_RawValue).has_state();'
+          then:
+            - number.set:
+                id: FuncEn4_RawValue
+                value: !lambda 'return (float) ((((uint16_t) id(FuncEn4_RawValue).state) & ~((uint16_t) clear_bits)) | ((uint16_t) set_bits));'
+          else:
+            - logger.log:
+                level: WARN
+                format: "rmw_FuncEn4_RawValue: register not read yet, write skipped"
 
 button:
   # ---- Moved from the device config (flexboss21-1.yaml) ----
@@ -203,16 +225,6 @@ binary_sensor:
     register_type: holding
     address: 233
     bitmask: 0x0001
-
-  - platform: modbus_controller
-    modbus_controller_id: inv_hold
-    reuse_previous_range: true
-    name: "Battery Backup Mode Enabled"
-    id: BatteryBackupEnabled
-    entity_category: diagnostic
-    register_type: holding
-    address: 233
-    bitmask: 0x0002
 
   # When on, a weekly table (HR 500-723) is said to replace the daily time windows (HR 68-89), so the T1-T3
   # times, including the ones Predbat writes, would do nothing.
@@ -2747,7 +2759,8 @@ sensor:
   # Registers from a trace of FAAB-2727 (lxp-firmware docs/67-flexboss21-faab-2727.md), names from pylxpweb.
   # Read-only on purpose: compare with the portal before turning any of them into a control.
 
-  # Quick charge length. The inverter sets it to 60 when quick charge starts and 0 when it stops.
+  # Quick charge length in minutes. The inverter sets it to 60 when quick charge starts and 0 when it stops, and the
+  # firmware counts it down once a minute. "Remaining Charge Time" (IR 210) is the same countdown in seconds.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -4937,6 +4950,21 @@ number:
       then:
         - component.update: OffGridModeEnd3
 
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "FuncEn4RawValue"
+    id: FuncEn4_RawValue
+    address: 233
+    register_type: holding
+    value_type: U_WORD
+    internal: true
+    on_value:
+      then:
+        - switch.template.publish:
+            id: FuncEn4_BatteryBackup
+            state: !lambda 'return (bool)((int)x & (1 << 1));'
+
   #Intentionally skipping 178 as it appears unused and no documentation for what it may do.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -5050,6 +5078,33 @@ number:
           id: uFuncEn2_OnGridAlwaysOn
           state: !lambda 'return (bool)((int)x & (1 << 15));'   
 switch:
+  # HR 233 bit 1, the portal's "Battery Backup Mode" (FUNC_BATTERY_BACKUP_CTRL, checked 2026-12-23). Not the same as
+  # "EPS Power Backup" below. NOT TESTED: the bit is from pylxpweb and lxp-firmware docs/67, and hasn't been seen to
+  # change with the portal.
+  # The portal's help says: "Enable to set battery as 24/7 backup power. This mode prioritizes using PV power and then
+  # grid power to charge and take load. Use battery only when there is a grid power outage."
+  # CAREFUL, from reading the FAAB-2727 code (2026-12-23, not tested on the inverter):
+  # - Turning it on, from the portal or here, sets the AC charge limit to 100 % (HR 67), or 57.6 V (HR 159) under Volt
+  #   control. Turning it off doesn't put the old value back (write handler, 0x08049488-0x080494ec).
+  # - It then charges from the grid at any hour while the battery is below HR 67, at the HR 66 power, even with AC
+  #   Charge off. It skips the clock check, so it has no time registers (0x08018cd6). The portal's 00:00-23:59 is fixed text.
+  # - It stops forced discharge (0x080190a6) and cancels a quick charge.
+  # The portal's "Backup SOC" is HR 67 itself: changing one changed the other (tested 2026-12-23). Predbat rewrites it.
+  - platform: template
+    name: "Battery Backup Mode"
+    id: FuncEn4_BatteryBackup
+    turn_on_action:
+      - script.execute:
+          id: rmw_FuncEn4_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_FuncEn4_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
+
+  # The portal's "Power Backup" (FUNC_EPS_EN, checked 2026-12-23).
   - platform: template
     name: "EPS Power Backup"
     id: FuncEn_EPSEn
