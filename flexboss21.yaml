@@ -12,6 +12,31 @@ esphome:
 packages:
   dongle: !include eg4-dongle.yaml
 
+globals:
+  # True once a register has been read since its read-modify-write script last asked for it. The scripts below only
+  # write after a fresh reading, never from an old cached value.
+  - id: fresh_FuncEn1_RawValue
+    type: bool
+    initial_value: 'false'
+  - id: fresh_FuncEn_RawValue
+    type: bool
+    initial_value: 'false'
+  - id: fresh_SetComposedPhase
+    type: bool
+    initial_value: 'false'
+  - id: fresh_stSysEnable_RawValue
+    type: bool
+    initial_value: 'false'
+  - id: fresh_register0_raw
+    type: bool
+    initial_value: 'false'
+  - id: fresh_uFuncEn2_RawValue
+    type: bool
+    initial_value: 'false'
+  - id: fresh_FuncEn4_RawValue
+    type: bool
+    initial_value: 'false'
+
 script:
   # Read-modify-write for holding register "FuncEn1_RawValue". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
@@ -22,11 +47,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_FuncEn1_RawValue) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_FuncEn1_RawValue);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(FuncEn1_RawValue).has_state();'
+            lambda: 'return id(fresh_FuncEn1_RawValue);'
           then:
             - number.set:
                 id: FuncEn1_RawValue
@@ -34,7 +64,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_FuncEn1_RawValue: register not read yet, write skipped"
+                format: "rmw_FuncEn1_RawValue: no fresh reading from the inverter, write skipped"
   # Read-modify-write for holding register "FuncEn_RawValue". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
   # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
@@ -44,11 +74,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_FuncEn_RawValue) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_FuncEn_RawValue);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(FuncEn_RawValue).has_state();'
+            lambda: 'return id(fresh_FuncEn_RawValue);'
           then:
             - number.set:
                 id: FuncEn_RawValue
@@ -56,7 +91,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_FuncEn_RawValue: register not read yet, write skipped"
+                format: "rmw_FuncEn_RawValue: no fresh reading from the inverter, write skipped"
   # Read-modify-write for holding register "SetComposedPhase". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
   # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
@@ -66,11 +101,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_SetComposedPhase) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_SetComposedPhase);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(SetComposedPhase).has_state();'
+            lambda: 'return id(fresh_SetComposedPhase);'
           then:
             - number.set:
                 id: SetComposedPhase
@@ -78,7 +118,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_SetComposedPhase: register not read yet, write skipped"
+                format: "rmw_SetComposedPhase: no fresh reading from the inverter, write skipped"
   # Read-modify-write for holding register "stSysEnable_RawValue". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
   # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
@@ -88,11 +128,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_stSysEnable_RawValue) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_stSysEnable_RawValue);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(stSysEnable_RawValue).has_state();'
+            lambda: 'return id(fresh_stSysEnable_RawValue);'
           then:
             - number.set:
                 id: stSysEnable_RawValue
@@ -100,7 +145,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_stSysEnable_RawValue: register not read yet, write skipped"
+                format: "rmw_stSysEnable_RawValue: no fresh reading from the inverter, write skipped"
 
   # ---- Moved from the device config (flexboss21-1.yaml) ----
   # Read-modify-write for holding register "register0_raw". Re-reads the holding registers first so the
@@ -112,11 +157,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_register0_raw) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_register0_raw);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(register0_raw).has_state();'
+            lambda: 'return id(fresh_register0_raw);'
           then:
             - number.set:
                 id: register0_raw
@@ -124,7 +174,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_register0_raw: register not read yet, write skipped"
+                format: "rmw_register0_raw: no fresh reading from the inverter, write skipped"
   # Read-modify-write for holding register "uFuncEn2_RawValue". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
   # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
@@ -134,11 +184,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_uFuncEn2_RawValue) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_uFuncEn2_RawValue);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(uFuncEn2_RawValue).has_state();'
+            lambda: 'return id(fresh_uFuncEn2_RawValue);'
           then:
             - number.set:
                 id: uFuncEn2_RawValue
@@ -146,7 +201,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_uFuncEn2_RawValue: register not read yet, write skipped"
+                format: "rmw_uFuncEn2_RawValue: no fresh reading from the inverter, write skipped"
   # Read-modify-write for holding register "FuncEn4_RawValue". Re-reads the holding registers first so the
   # write is based on the inverter's current value, not a cached one that another integration
   # (e.g. Predbat via LuxPower) may have changed since. Queued, so overlapping changes apply in order.
@@ -156,11 +211,16 @@ script:
       set_bits: int
       clear_bits: int
     then:
+      - lambda: 'id(fresh_FuncEn4_RawValue) = false;'
       - component.update: inv_hold
       - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: 'return id(fresh_FuncEn4_RawValue);'
+          timeout: ${rmw_read_timeout}
       - if:
           condition:
-            lambda: 'return id(FuncEn4_RawValue).has_state();'
+            lambda: 'return id(fresh_FuncEn4_RawValue);'
           then:
             - number.set:
                 id: FuncEn4_RawValue
@@ -168,7 +228,7 @@ script:
           else:
             - logger.log:
                 level: WARN
-                format: "rmw_FuncEn4_RawValue: register not read yet, write skipped"
+                format: "rmw_FuncEn4_RawValue: no fresh reading from the inverter, write skipped"
 
 button:
   # ---- Moved from the device config (flexboss21-1.yaml) ----
@@ -3528,6 +3588,7 @@ number:
     address: 21
     internal: true
     on_value:
+      - lambda: 'id(fresh_FuncEn_RawValue) = true;'
       - switch.template.publish:
           id: FuncEn_EPSEn
           state: !lambda 'return (bool)((int)x & (1 << 0));'      
@@ -4093,6 +4154,7 @@ number:
     internal: true
     on_value:
       then:
+        - lambda: 'id(fresh_FuncEn1_RawValue) = true;'
         - switch.template.publish:
             id: FuncEn1_ubPVGridOffEn
             state: !lambda 'return (bool)((int)x & (1 << 0));'
@@ -4142,6 +4204,7 @@ number:
     internal: true
     on_value: 
       then:
+        - lambda: 'id(fresh_SetComposedPhase) = true;'
         - lambda: |-
             uint16_t val = (uint16_t)x;
             int val_0_7 = (val & 0xFF);
@@ -4216,6 +4279,7 @@ number:
     internal: true
     on_value:
       then:
+        - lambda: 'id(fresh_stSysEnable_RawValue) = true;'
         - switch.template.publish:
             id: stSysEnable_HalfHourACChrStartEn
             state: !lambda 'return (bool)((int)x & (1 << 0));'
@@ -5049,6 +5113,7 @@ number:
     internal: true
     on_value:
       then:
+        - lambda: 'id(fresh_FuncEn4_RawValue) = true;'
         - switch.template.publish:
             id: FuncEn4_BatteryBackup
             state: !lambda 'return (bool)((int)x & (1 << 1));'
@@ -5077,6 +5142,7 @@ number:
     value_type: U_WORD
     on_value: 
       then:
+        - lambda: 'id(fresh_register0_raw) = true;'
         - lambda: |-
             int val = ((int)x >> 8) & 0x03;
             auto option = id(BatteryType).at(val);
@@ -5121,6 +5187,7 @@ number:
     internal: true
     value_type: U_WORD
     on_value:
+      - lambda: 'id(fresh_uFuncEn2_RawValue) = true;'
       - switch.template.publish:
           id: uFuncEn2_ACCTDirection
           state: !lambda 'return (bool)((int)x & (1 << 0));'   
@@ -5166,12 +5233,16 @@ number:
           id: uFuncEn2_OnGridAlwaysOn
           state: !lambda 'return (bool)((int)x & (1 << 15));'   
 switch:
+  # restore_mode: DISABLED is REQUIRED on every switch here that writes to the inverter. ESPHome's default for template
+  # switches (ALWAYS_OFF) runs turn_off_action at every dongle boot. On 2026-12-15 that turned off
+  # Anti Islanding, DRMS and Volt Watt (HR 21 and HR 179), and they stayed off for 9 days.
+
   # HR 233 bit 1, the portal's "Battery Backup Mode" (FUNC_BATTERY_BACKUP_CTRL, checked 2026-12-23). Not the same as
-  # "EPS Power Backup" below. NOT TESTED: the bit is from pylxpweb and lxp-firmware docs/67, and hasn't been seen to
-  # change with the portal.
+  # "EPS Power Backup" below. Mapping verified 2026-12-24: turning it on in the portal turned this on.
   # The portal's help says: "Enable to set battery as 24/7 backup power. This mode prioritizes using PV power and then
   # grid power to charge and take load. Use battery only when there is a grid power outage."
-  # CAREFUL, from reading the FAAB-2727 code (2026-12-23, not tested on the inverter):
+  # CAREFUL, from reading the FAAB-2727 code (2026-12-23). Seen on the inverter 2026-12-24: HR 67 went to 100 %, and it
+  # charged from the grid at the HR 66 power with AC Charge off. The rest isn't tested:
   # - Turning it on, from the portal or here, sets the AC charge limit to 100 % (HR 67), or 57.6 V (HR 159) under Volt
   #   control. Turning it off doesn't put the old value back (write handler, 0x08049488-0x080494ec).
   # - It then charges from the grid at any hour while the battery is below HR 67, at the HR 66 power, even with AC
@@ -5181,6 +5252,7 @@ switch:
   - platform: template
     name: "Battery Backup Mode"
     id: FuncEn4_BatteryBackup
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn4_RawValue
@@ -5196,6 +5268,7 @@ switch:
   - platform: template
     name: "EPS Power Backup"
     id: FuncEn_EPSEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5210,6 +5283,7 @@ switch:
   - platform: template
     name: "Overfrequency Load Reduction Enable"
     id: FuncEn_OVFLoadDerateEn
+    restore_mode: DISABLED
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
       - script.execute:
@@ -5225,6 +5299,7 @@ switch:
   - platform: template
     name: "DRMS Enable"
     id: FuncEn_DRMSEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5239,6 +5314,7 @@ switch:
   - platform: template
     name: "Low Voltage Ride-through Enable"
     id: FuncEn_LVRTEn
+    restore_mode: DISABLED
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
       - script.execute:
@@ -5254,6 +5330,7 @@ switch:
   - platform: template
     name: "Anti Islanding Enable"
     id: FuncEn_AntiIslandEn
+    restore_mode: DISABLED
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
       - script.execute:
@@ -5269,6 +5346,7 @@ switch:
   - platform: template
     name: "Ground Neutral Detection Enable"
     id: FuncEn_NeutralDetectEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5283,6 +5361,7 @@ switch:
   - platform: template
     name: "On Grid Power Soft Start Enable"
     id: FuncEn_GridOnPowerSSEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5297,6 +5376,7 @@ switch:
   - platform: template
     name: "AC Charge Mode Enable"
     id: FuncEn_ACChargeEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5311,6 +5391,7 @@ switch:
   - platform: template
     name: "EPS Seamless Switching"
     id: FuncEn_SWSeamlesslyEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5325,6 +5406,7 @@ switch:
   - platform: template
     name: "Power On - Standby Off"
     id: FuncEn_SetToStandby
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5339,6 +5421,7 @@ switch:
   - platform: template
     name: "Forced Discharge Mode Enable"
     id: FuncEn_ForcedDischgEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5355,6 +5438,7 @@ switch:
   - platform: template
     name: "PV Priority Charge Mode Enable"  # was "Forced Charge Enable"
     id: FuncEn_ForcedChgEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5369,6 +5453,7 @@ switch:
   - platform: template
     name: "ISO Enable"
     id: FuncEn_ISOEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5383,6 +5468,7 @@ switch:
   - platform: template
     name: "GFCI Enable"
     id: FuncEn_GFCIEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5397,6 +5483,7 @@ switch:
   - platform: template
     name: "DCI Enable"
     id: FuncEn_DCIEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5411,6 +5498,7 @@ switch:
   - platform: template
     name: "Grid Sell Back Enable (Changing Resets Max Power)"
     id: FuncEn_FeedInGridEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn_RawValue
@@ -5436,6 +5524,7 @@ switch:
   - platform: template
     name: "EPS No Batteries (Likely requires Battery Type set to none First)"
     id: FuncEn1_ubPVGridOffEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -5452,6 +5541,7 @@ switch:
   - platform: template
     name: "Grid Sell Fast Zero Export"
     id: FuncEn1_ubFastZeroExport
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -5468,6 +5558,7 @@ switch:
   - platform: template
     name: "Micro Grid Enable"
     id: FuncEn1_ubMicroGridEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -5482,6 +5573,7 @@ switch:
   - platform: template
     name: "Battery Shared"
     id: FuncEn1_ubBatShared
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -5496,6 +5588,7 @@ switch:
   - platform: template
     name: "Battery Charge Last"
     id: FuncEn1_ubChgLastEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_FuncEn1_RawValue
@@ -5511,6 +5604,7 @@ switch:
   - platform: template
     name: "Buzzer or Dry Contactor Control"
     id: FuncEn1_ubBuzzerEn
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5527,6 +5621,7 @@ switch:
   - platform: template
     name: "Take Load Together On Grid"
     id: FuncEn1_ubTakeLoadTogether
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5543,6 +5638,7 @@ switch:
   - platform: template
     name: "Consistent Check Mask"
     id: FuncEn1_ubConsistentCheckMask
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5567,6 +5663,7 @@ switch:
   - platform: template
     name: "Off-Grid Mode"
     id: FuncEn1_ubAbsoluteZeroExport
+    restore_mode: DISABLED
     icon: "mdi:transmission-tower-off"
     turn_on_action:
       - if:
@@ -5597,6 +5694,7 @@ switch:
   - platform: template
     name: "EcoMode"
     id: FuncEn1_EcoModeEn
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5623,6 +5721,7 @@ switch:
   - platform: template
     name: "AC Charge Half Hour Start"
     id: stSysEnable_HalfHourACChrStartEn
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5639,6 +5738,7 @@ switch:
   - platform: template
     name: "Separate Zero Export"
     id: stSysEnable_SeparateZeroExportEn
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5655,6 +5755,7 @@ switch:
   - platform: template
     name: "AC CT Direction Reverse"
     id: uFuncEn2_ACCTDirection
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_uFuncEn2_RawValue
@@ -5670,6 +5771,7 @@ switch:
   - platform: template
     name: "PV CT Direction Reverse"
     id: uFuncEn2_PVCTDirection
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5685,6 +5787,7 @@ switch:
   - platform: template
     name: "Forced Discharge Mode Export PV Only"
     id: uFuncEn2_PVSellFirst
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_uFuncEn2_RawValue
@@ -5700,6 +5803,7 @@ switch:
   - platform: template
     name: "Volt Watt Enabled"
     id: uFuncEn2_VoltWattEv
+    restore_mode: DISABLED
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
       - script.execute:
@@ -5716,6 +5820,7 @@ switch:
   - platform: template
     name: "Triptime Unit"
     id: uFuncEn2_TriptimeUnit
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:
@@ -5732,6 +5837,7 @@ switch:
   - platform: template
     name: "Act Power CMD Enable"
     id: uFuncEn2_ActPowerCMDEn
+    restore_mode: DISABLED
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
       - script.execute:
@@ -5747,6 +5853,7 @@ switch:
   - platform: template
     name: "Grid Peak Shaving Mode"
     id: uFuncEn2_ubGridPeakShaving
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_uFuncEn2_RawValue
@@ -5763,6 +5870,7 @@ switch:
   - platform: template
     name: "Generator Peak Shaving Mode"
     id: uFuncEn2_ubGenPeakShaving
+    restore_mode: DISABLED
     entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
     turn_on_action:
       - script.execute:
@@ -5779,6 +5887,7 @@ switch:
   - platform: template
     name: "AC Coupling"
     id: uFuncEn2_ubACcoupling
+    restore_mode: DISABLED
     entity_category: diagnostic  # GEN/smart-load/AC-couple ports are on the GridBOSS
     turn_on_action:
       - script.execute:
@@ -5794,6 +5903,7 @@ switch:
   - platform: template
     name: "PV Arc"
     id: uFuncEn2_ubPVArcEn
+    restore_mode: DISABLED
     turn_on_action:
       - script.execute:
           id: rmw_uFuncEn2_RawValue
@@ -5808,6 +5918,7 @@ switch:
   - platform: template
     name: "RSD"
     id: uFuncEn2_ubRSDDisable
+    restore_mode: DISABLED
     inverted: True
     turn_on_action:
       - script.execute:
@@ -5824,6 +5935,7 @@ switch:
   - platform: template
     name: "On Grid Always On"
     id: uFuncEn2_OnGridAlwaysOn
+    restore_mode: DISABLED
     internal: true
     turn_on_action:
       - script.execute:

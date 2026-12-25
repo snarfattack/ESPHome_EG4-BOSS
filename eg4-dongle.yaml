@@ -7,6 +7,7 @@ substitutions:
   readrefresh: 10s      # input registers (live readings)
   holdingrefresh: 1min  # holding registers (settings; they change outside HA too)
   rmw_settle: 2s        # wait after forcing a holding-register read before a read-modify-write
+  rmw_read_timeout: 10s # then how much longer to wait for that reading; without it the write is skipped
   clock_max_drift: "60" # seconds; auto-sync the device clock when it is off by more than this
 
 esphome:
