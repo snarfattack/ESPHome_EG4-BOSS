@@ -4,6 +4,7 @@
 #   Predbat Battery SOC        soc_percent    reads 100 % once the BMS stops charging above 97 %
 #   Predbat Battery Power      battery_power  positive = discharge (don't set battery_power_invert)
 #   Battery Charge / Discharge Power Limit    charge_rate / discharge_rate, in watts (see below)
+#   Predbat Freeze Charge      charge_freeze_service: hold the battery, house runs on grid and solar (see below)
 #
 # For grid presence use "Grid Connected Status" in flexboss21.yaml.
 #
@@ -26,12 +27,63 @@
 # A write only happens when a value is set from HA and the amps differ from the inverter's
 # current setting. Nothing is written at boot.
 #
-# Requires flexboss21.yaml (uses ChargeCurr, DischgCurr, BatCapacity, SOC, MaxChgCurr, Pcharge, Pdischarge).
+# ---- Freeze charge ----
+# Freeze charge = the battery doesn't power the house, solar can still charge it, and it doesn't charge from the grid.
+# "Predbat Freeze Charge" does this with the inverter's own Battery Backup Mode (HR 233 bit 1) and a low AC Charge Mode
+# SOC Stop (HR 67). Turning the mode on makes the inverter set HR 67 to 100 %, which would charge from the grid, so
+# HR 67 is lowered right after. Charging can start for a few seconds in between.
+#
+#   on:   remember HR 67, turn the mode on, set HR 67 to SOC Start (HR 160) + freeze_charge_soc_gap, read it back.
+#         If it doesn't stick, undo everything.
+#   held: once a minute, if HR 67 was changed to more than the SOC (Predbat writes it too), remember the new value for
+#         later and lower HR 67 again. Ends by itself if the mode is turned off elsewhere, or if Home Assistant is
+#         gone for freeze_charge_ha_timeout minutes.
+#   off:  turn the mode off first, then put HR 67 back. The other order could start a grid charge. If HR 67 was
+#         changed by something else during the freeze, that newer value is kept.
+#
+# It won't turn on under Volt control (it relies on the SOC limit), when the SOC is already at or below the lowered
+# HR 67, or when Battery Backup Mode is already on. The reason is logged as a warning.
+#
+# Tested by hand 2026-12-24 (FAAB-2727, no solar, SOC 38 %): battery 0 W and the grid carrying the house, back to
+# normal 18 s after turning the mode off. HR 67 = 10 was rejected with HR 160 = 11, and 15 was accepted.
+# NOT TESTED: this switch itself, surplus solar during a freeze, and a grid outage during a freeze.
+#
+# Requires flexboss21.yaml (uses ChargeCurr, DischgCurr, BatCapacity, SOC, MaxChgCurr, Pcharge, Pdischarge,
+# ACChgSOCLimit, ACChgStartSOC, FuncEn4_BatteryBackup, rmw_FuncEn4_RawValue, uFuncEn2_RawValue and
+# their fresh_* flags).
 
 substitutions:
   battery_power_limit_max: "12000"    # W; the inverter's battery limit
   power_limit_nominal_volts: "48"     # V; the voltage the inverter uses to turn amps into watts
   battery_nominal_volts: "51.2"       # V; 16 LFP cells x 3.2 V, for turning Ah into kWh
+  freeze_charge_soc_gap: "4"          # %; SOC Stop goes this far above SOC Start (4 is the gap that was tested)
+  freeze_charge_ha_timeout: "10"      # minutes without Home Assistant before a freeze ends by itself
+
+globals:
+  # HR 67 value to put back when the freeze ends. -1 = no freeze. Kept in flash, so a dongle restart can still undo it.
+  - id: freeze_saved_soc
+    type: int
+    restore_value: true
+    initial_value: '-1'
+  - id: freeze_target_soc
+    type: int
+    restore_value: true
+    initial_value: '-1'
+  # True once the freeze was read back as active. From then on, any HR 67 value other than the target came from
+  # something else (Predbat, the portal).
+  - id: freeze_held
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: freeze_ending
+    type: bool
+    initial_value: 'false'
+  - id: freeze_tries
+    type: int
+    initial_value: '0'
+  - id: freeze_ha_gone
+    type: int
+    initial_value: '0'
 
 sensor:
   # A fixed nominal voltage keeps this steady; with the live voltage the capacity would move with charge and load.
@@ -98,6 +150,225 @@ script:
           auto call = amps->make_call();
           call.set_value(want);
           call.perform();
+
+  # Reads HR 67, 179 and 233 from the inverter. Cached values don't count: HR 67 is blanked first, and it's NAN
+  # afterward unless all three were really read.
+  - id: freeze_read_soc_stop
+    mode: single
+    then:
+      - lambda: |-
+          id(ACChgSOCLimit).state = NAN;
+          id(fresh_uFuncEn2_RawValue) = false;
+          id(fresh_FuncEn4_RawValue) = false;
+      - component.update: inv_hold
+      - delay: ${rmw_settle}
+      - wait_until:
+          condition:
+            lambda: |-
+              return !std::isnan(id(ACChgSOCLimit).state) && id(fresh_uFuncEn2_RawValue) && id(fresh_FuncEn4_RawValue);
+          timeout: ${rmw_read_timeout}
+      - lambda: |-
+          if (!id(fresh_uFuncEn2_RawValue) || !id(fresh_FuncEn4_RawValue)) id(ACChgSOCLimit).state = NAN;
+
+  - id: freeze_charge_on
+    mode: single
+    then:
+      - script.wait: freeze_charge_off
+      - if:
+          condition:
+            lambda: 'return id(freeze_saved_soc) < 0;'
+          then:
+            - script.execute: freeze_read_soc_stop
+            - script.wait: freeze_read_soc_stop
+            - lambda: |-
+                const float stop = id(ACChgSOCLimit).state, start = id(ACChgStartSOC).state, soc = id(SOC).state;
+                if (std::isnan(stop) || std::isnan(start) || std::isnan(soc)) {
+                  ESP_LOGW("freeze", "Not started: the inverter settings haven't been read");
+                  return;
+                }
+                if (((uint16_t) id(uFuncEn2_RawValue).state) & 0x0600) {
+                  ESP_LOGW("freeze", "Not started: Battery Charge-Discharge Control is Volt, needs SOC");
+                  return;
+                }
+                if (((uint16_t) id(FuncEn4_RawValue).state) & 0x0002) {
+                  ESP_LOGW("freeze", "Not started: Battery Backup Mode is already on");
+                  return;
+                }
+                const int target = std::max(10, (int) lroundf(start) + ${freeze_charge_soc_gap});
+                if (soc <= target) {
+                  ESP_LOGW("freeze", "Not started: SOC %.0f %% isn't above %d %%, it would charge from the grid", soc, target);
+                  return;
+                }
+                id(freeze_target_soc) = target;
+                id(freeze_saved_soc) = (int) lroundf(stop);
+                id(freeze_held) = false;
+                id(freeze_ending) = false;
+                id(freeze_ha_gone) = 0;
+                id(freeze_tries) = 0;
+                ESP_LOGI("freeze", "Starting: SOC Stop %.0f %% -> %d %%", stop, target);
+            - if:
+                condition:
+                  lambda: 'return id(freeze_saved_soc) >= 0;'
+                then:
+                  # Get the saved value into flash before changing anything (globals are stored once a second).
+                  - delay: 1500ms
+                  - lambda: 'global_preferences->sync();'
+                  - script.execute:
+                      id: rmw_FuncEn4_RawValue
+                      set_bits: 0x0002
+                      clear_bits: 0
+                  - script.wait: rmw_FuncEn4_RawValue
+                  - while:
+                      condition:
+                        lambda: |-
+                          return id(freeze_tries) < 3 &&
+                                 (id(freeze_tries) == 0 || id(ACChgSOCLimit).state != (float) id(freeze_target_soc));
+                      then:
+                        - lambda: 'id(freeze_tries) += 1;'
+                        - number.set:
+                            id: ACChgSOCLimit
+                            value: !lambda 'return (float) id(freeze_target_soc);'
+                        - delay: 1s
+                        - script.execute: freeze_read_soc_stop
+                        - script.wait: freeze_read_soc_stop
+                  - if:
+                      condition:
+                        lambda: |-
+                          return id(ACChgSOCLimit).state == (float) id(freeze_target_soc) &&
+                                 (((uint16_t) id(FuncEn4_RawValue).state) & 0x0002);
+                      then:
+                        - lambda: 'id(freeze_held) = true;'
+                        - logger.log: "Freeze charge is on"
+                      else:
+                        - logger.log:
+                            level: WARN
+                            format: "Freeze charge failed: the inverter didn't take the settings, undoing"
+                        - script.execute: freeze_charge_off
+
+  - id: freeze_charge_off
+    mode: single
+    then:
+      - script.stop: freeze_charge_on
+      - if:
+          condition:
+            lambda: 'return id(freeze_saved_soc) >= 0;'
+          then:
+            - lambda: |-
+                id(freeze_ending) = true;
+                id(freeze_tries) = 0;
+            - script.execute:
+                id: rmw_FuncEn4_RawValue
+                set_bits: 0
+                clear_bits: 0x0002
+            - script.wait: rmw_FuncEn4_RawValue
+            - delay: 1s
+            - script.execute: freeze_read_soc_stop
+            - script.wait: freeze_read_soc_stop
+            # Only raise HR 67 again once the mode reads off. Otherwise freeze_charge_check tries again in a minute.
+            - if:
+                condition:
+                  lambda: |-
+                    return !std::isnan(id(ACChgSOCLimit).state) &&
+                           !(((uint16_t) id(FuncEn4_RawValue).state) & 0x0002);
+                then:
+                  - lambda: |-
+                      // Changed during the freeze: keep the newer value.
+                      const float stop = id(ACChgSOCLimit).state;
+                      if (id(freeze_held) && stop != (float) id(freeze_target_soc))
+                        id(freeze_saved_soc) = (int) lroundf(stop);
+                  - while:
+                      condition:
+                        lambda: |-
+                          const float stop = id(ACChgSOCLimit).state;
+                          if (id(freeze_tries) >= 3 || stop == (float) id(freeze_saved_soc)) return false;
+                          return !id(freeze_held) || stop == (float) id(freeze_target_soc);
+                      then:
+                        - lambda: 'id(freeze_tries) += 1;'
+                        - number.set:
+                            id: ACChgSOCLimit
+                            value: !lambda 'return (float) id(freeze_saved_soc);'
+                        - delay: 1s
+                        - script.execute: freeze_read_soc_stop
+                        - script.wait: freeze_read_soc_stop
+                  - lambda: |-
+                      const float stop = id(ACChgSOCLimit).state;
+                      if (std::isnan(stop)) return;  // no answer; freeze_charge_check tries again
+                      if (stop == (float) id(freeze_saved_soc)) {
+                        ESP_LOGI("freeze", "Freeze charge is off, SOC Stop is back to %d %%", id(freeze_saved_soc));
+                      } else {
+                        ESP_LOGW("freeze", "Freeze charge is off, but the inverter kept SOC Stop at %.0f %% instead of %d %%",
+                                 stop, id(freeze_saved_soc));
+                      }
+                      id(freeze_saved_soc) = -1;
+                      id(freeze_held) = false;
+                      id(freeze_ending) = false;
+                  - delay: 1500ms
+                  - lambda: 'global_preferences->sync();'
+
+  - id: freeze_charge_check
+    mode: single
+    then:
+      - script.execute: freeze_read_soc_stop
+      - script.wait: freeze_read_soc_stop
+      - if:
+          condition:
+            api.connected:
+              state_subscription_only: true
+          then:
+            - lambda: 'id(freeze_ha_gone) = 0;'
+          else:
+            - lambda: 'id(freeze_ha_gone) += 1;'
+      - if:
+          condition:
+            lambda: |-
+              if (id(freeze_saved_soc) < 0 || id(freeze_charge_on).is_running() || id(freeze_charge_off).is_running())
+                return false;
+              const float stop = id(ACChgSOCLimit).state;
+              if (std::isnan(stop)) return false;  // no answer from the inverter
+              if (id(freeze_ending)) return true;
+              if (!(((uint16_t) id(FuncEn4_RawValue).state) & 0x0002)) {
+                ESP_LOGW("freeze", "Ending: Battery Backup Mode was turned off elsewhere");
+                return true;
+              }
+              if (id(freeze_ha_gone) >= ${freeze_charge_ha_timeout}) {
+                ESP_LOGW("freeze", "Ending: no Home Assistant for %d minutes", id(freeze_ha_gone));
+                return true;
+              }
+              // Something else raised HR 67, and the battery would now charge from the grid.
+              if (stop > id(SOC).state && stop != (float) id(freeze_target_soc)) {
+                ESP_LOGI("freeze", "SOC Stop was changed to %.0f %%, lowering it to %d %%", stop, id(freeze_target_soc));
+                id(freeze_saved_soc) = (int) lroundf(stop);
+                auto call = id(ACChgSOCLimit).make_call();
+                call.set_value(id(freeze_target_soc));
+                call.perform();
+              }
+              return false;
+          then:
+            - script.execute: freeze_charge_off
+
+interval:
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(freeze_saved_soc) >= 0 && !id(freeze_charge_on).is_running() &&
+                     !id(freeze_charge_off).is_running();
+          then:
+            - script.execute: freeze_charge_check
+
+switch:
+  # See "Freeze charge" at the top. Shows on while a freeze is active or still being undone. Takes about 10 seconds.
+  - platform: template
+    name: "Predbat Freeze Charge"
+    id: PredbatFreezeCharge
+    icon: "mdi:snowflake"
+    restore_mode: DISABLED  # the default (ALWAYS_OFF) would run turn_off_action at every boot
+    lambda: 'return id(freeze_saved_soc) >= 0;'
+    turn_on_action:
+      - script.execute: freeze_charge_on
+    turn_off_action:
+      - script.execute: freeze_charge_off
 
 number:
   - platform: template
