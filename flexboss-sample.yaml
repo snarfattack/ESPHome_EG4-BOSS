@@ -3,7 +3,7 @@
 substitutions:
   name: flexboss21
   friendly_name: FlexBOSS21
-  regulatoryRegistersInternal: "false"
+  regulatoryRegistersInternal: "false"  # only used with FB21RegulatoryRegisters.yaml; false = editable in Home Assistant
 
 logger:
   level: INFO #VERBOSE INFO DEBUG
@@ -15,6 +15,13 @@ packages:
       - path: flexboss21.yaml
     ref: main
     refresh: 0s
+# Grid protection settings and switches. Use at your own risk, read the warning in the file first.
+#  regulatory:
+#    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
+#    ref: main
+#    refresh: 0s
+#    files:
+#      - path: FB21RegulatoryRegisters.yaml
 #  predbathelper:
 #    url: https://github.com/snarfattack/ESPHome_EG4-BOSS
 #    ref: main

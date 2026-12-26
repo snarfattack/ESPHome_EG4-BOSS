@@ -2,6 +2,8 @@
 #       This exposes registers that SHOULD NOT BE TOUCHED
 #       Documenting here for completeness just in case someone needs them for so odd power company compliance.
 
+# Needs flexboss21.yaml in the same device config: the switches use its raw registers (HR 21, HR 179) and its scripts.
+
 substitutions:
   regulatoryRegistersInternal: true #Set this to true to keep HA from having these numbers and being able to adjust them unless absolutely necessary.
 
@@ -515,14 +517,15 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Max Q(V) curve"
-    #USA Compliance Report Field Voltage-Reactive Power Mode Q1(%) or Q4(%)?
+    # Q1 of the Q(V) (Volt-VAR) curve: the most reactive power, used when the grid voltage is very low (point V = HR 56). In % of
+    # rated power. The curve should only apply when ReactivePowerCMDType (HR 59) is 6, QV Curve (tested on the XR 60 only).
+    # FAAB-2727 accepts 0-80, default 30 (emulated, 2026-12-26). Probably "Voltage-Reactive Power Mode Q1(%)" in the USA report.
     id: MaxQPercentForQV
     address: 54
     register_type: holding
     unit_of_measurement: "%"
-    device_class: power_factor
     min_value: 0
-    max_value: 100
+    max_value: 80
     internal: ${regulatoryRegistersInternal}
     step: 1
 
@@ -723,7 +726,8 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 1
 
-  #I believe this is a regulatory sensor, and I think the default value is set wrong at 604Hz
+  # HR 115 is in 0.001 Hz on FAAB-2727, not 0.01 Hz (emulated: default 50250 = 50.25 Hz, and 5025 is refused). It showed about
+  # 604 Hz before this was fixed on 2026-12-26. Must stay above 50 Hz and below the end point (HR 124), which is still in 0.01 Hz.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Start Point"
@@ -732,24 +736,24 @@ number:
     address: 115
     unit_of_measurement: "Hz"
     device_class: frequency
-    step: 0.01
+    step: 0.001
     min_value: 50
     max_value: 62
-    lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    lambda: "return x * 0.001;"
+    write_lambda: "return x * 1000.0;" 
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
-    name: "Reactive Power Max Q(V) curve"
-    #USA Compliance Report Field Voltage-Reactive Power Mode Q2(%)?
-    id: MinQPercentForQV
+    name: "Reactive Power Q(V) curve Q2"  # had the same name as HR 54 until 2026-12-26, which ESPHome rejects
+    # Q2 of the same curve as HR 54: reactive power at slightly low voltage (HR 55), usually 0. FAAB-2727 accepts 0-80, default 0
+    # (emulated, 2026-12-26). Probably "Voltage-Reactive Power Mode Q2(%)" in the USA report.
+    id: Q2PercentForQV
     address: 121
     register_type: holding
     unit_of_measurement: "%"
-    device_class: power_factor
     min_value: 0
-    max_value: 100
+    max_value: 80
     internal: ${regulatoryRegistersInternal}
     step: 1
 
@@ -768,7 +772,8 @@ number:
     write_lambda: "return x * 100.0;" 
     internal: ${regulatoryRegistersInternal}    
 
-  #I believe this is a regulatory sensor, and I think the default value is set wrong at 604Hz
+  # HR 134 is in 0.001 Hz on FAAB-2727, not 0.01 Hz (emulated: accepts 0-60000). Fixed 2026-12-26. The end point (HR 135) is still
+  # in 0.01 Hz and must not be above this one.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Underfrequency Load Reduction Start Point"
@@ -777,11 +782,11 @@ number:
     address: 134
     unit_of_measurement: "Hz"
     device_class: frequency
-    step: 0.01
+    step: 0.001
     min_value: 45
     max_value: 62
-    lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    lambda: "return x * 0.001;"
+    write_lambda: "return x * 1000.0;" 
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
@@ -811,3 +816,108 @@ number:
     max_value: 100
     internal: ${regulatoryRegistersInternal}
     step: 1
+
+# Moved here from flexboss21.yaml on 2026-12-26. Each shows its bit of the raw register in flexboss21.yaml, and only writes
+# after a fresh read (rmw scripts there). restore_mode must stay DISABLED, so nothing is written at boot.
+switch:
+  - platform: template
+    name: "Overfrequency Load Reduction Enable"
+    id: FuncEn_OVFLoadDerateEn
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(FuncEn_RawValue).has_state()) return {};
+      return (((int) id(FuncEn_RawValue).state) & 0x0002) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0002
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0002
+
+  - platform: template
+    name: "Low Voltage Ride-through Enable"
+    id: FuncEn_LVRTEn
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(FuncEn_RawValue).has_state()) return {};
+      return (((int) id(FuncEn_RawValue).state) & 0x0008) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0008
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0008
+
+  - platform: template
+    name: "Anti Islanding Enable"
+    id: FuncEn_AntiIslandEn
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(FuncEn_RawValue).has_state()) return {};
+      return (((int) id(FuncEn_RawValue).state) & 0x0010) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_FuncEn_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
+
+  #This is a regulatory control
+  - platform: template
+    name: "Volt Watt Enabled"
+    id: uFuncEn2_VoltWattEv
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(uFuncEn2_RawValue).has_state()) return {};
+      return (((int) id(uFuncEn2_RawValue).state) & 0x0010) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0010
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0010
+
+  # HR 179 bit 6: turns on the inverter's active power limit, HR 60 ("Active Power Percent Set Value" above).
+  # Turning this off REMOVES the limit (100 %); it doesn't turn off the power. CAREFUL: turning it on applies HR 60 at once,
+  # and 0 there means a 0 % limit. Check HR 60 first. From FAAB-2727 firmware code run in emulation, 2026-12-26: off = 100 % sent to the DSP whatever HR 60
+  # says, on = HR 60. What the limit covers (export, off-grid loads, charging) isn't known. Not tested on the inverter.
+  # The firmware default is on with HR 60 at 100, but ours was off (2026-12-26). Changing the grid standard can change this bit.
+  # It has nothing to do with HR 143, although the Modbus PDF gives both registers the same name.
+  - platform: template
+    name: "Act Power CMD Enable"
+    id: uFuncEn2_ActPowerCMDEn
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(uFuncEn2_RawValue).has_state()) return {};
+      return (((int) id(uFuncEn2_RawValue).state) & 0x0040) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0x0040
+          clear_bits: 0
+    turn_off_action:
+      - script.execute:
+          id: rmw_uFuncEn2_RawValue
+          set_bits: 0
+          clear_bits: 0x0040
