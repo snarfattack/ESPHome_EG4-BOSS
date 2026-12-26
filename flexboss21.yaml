@@ -2,6 +2,9 @@ substitutions:
   name: "flexboss21"
   friendly_name: "FlexBOSS21"
   regulatoryRegistersInternal: "true"  # set false in the device config to expose regulatory controls
+  # kW; highest AC charge, PV priority and forced discharge power (HR 66, 74, 82). 12.0 is the FlexBOSS21's own limit
+  # (power rating code 8), and it refuses more. The EG4 portal shows 25.5 for every model.
+  power_rate_max: "12.0"
   
 esphome:
   name: "${name}"
@@ -2863,7 +2866,8 @@ sensor:
 
   # Power rating code: HR 0 bits 5-7, plus HR 1 bit 8 as the 4th bit. On FAAB-2727 it sets the inverter's own limit for
   # HR 66, 74 and 82 (lxp-firmware docs/67-firmware-family-rating-codes.md and docs/68). Codes 6, 8, 10 and 11 = 12 kW,
-  # 9 = 10 kW. 8 is expected for a FlexBOSS21, NOT VERIFIED. Read-only: never write the code.
+  # 9 = 10 kW. This FlexBOSS21 reads 8, as expected (2026-12-26). Read-only: never write the code.
+  # The limit is real: 16 kW or more was refused in all three, and they stayed at 12.0 (2026-12-26).
   - platform: template
     name: "Power Rating Code"
     id: PowerRatingCode
@@ -2873,7 +2877,7 @@ sensor:
     update_interval: 60s
     lambda: |-
       const float r0 = id(register0_raw).state, r1 = id(reg1).state;
-      if (std::isnan(r0) || std::isnan(r1)) return {};
+      if (!id(register0_raw).has_state() || !id(reg1).has_state()) return {};  // a number reads 0 until its first read
       return (float) ((((uint16_t) r1 >> 8) & 1) * 8 + (((uint16_t) r0 >> 5) & 7));
 
   # Quick charge length in minutes. The inverter sets it to 60 when quick charge starts and 0 when it stops, and the
@@ -3740,7 +3744,7 @@ number:
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
     min_value: 0  # EG4 portal range [0, 25.5]
-    max_value: 25.5
+    max_value: ${power_rate_max}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3841,7 +3845,7 @@ number:
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
     min_value: 0  # EG4 portal range [0, 25.5]
-    max_value: 25.5
+    max_value: ${power_rate_max}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -3942,7 +3946,7 @@ number:
     #this differs from LuxPower branded inverters which uses % instead
     device_class: power
     min_value: 0  # EG4 portal range [0, 25.5]
-    max_value: 25.5
+    max_value: ${power_rate_max}
     step: 0.1
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
@@ -5716,7 +5720,7 @@ switch:
       - if:
           condition:
             lambda: |-
-              // Unread values are NAN, which must not count as a window.
+              // Unread values are 0, so they don't count as a window.
               for (float v : {id(OffGridModeStart1Raw).state, id(OffGridModeEnd1Raw).state, id(OffGridModeStart2Raw).state,
                               id(OffGridModeEnd2Raw).state, id(OffGridModeStart3Raw).state, id(OffGridModeEnd3Raw).state}) {
                 if (v > 0) return true;
@@ -6018,7 +6022,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgStart1Raw).state;
+                return !id(ACChgStart1Raw).has_state() || new_raw != (uint16_t)id(ACChgStart1Raw).state;
             then:
               - number.set:
                   id: ACChgStart1Raw
@@ -6042,7 +6046,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgEnd1Raw).state;
+                return !id(ACChgEnd1Raw).has_state() || new_raw != (uint16_t)id(ACChgEnd1Raw).state;
             then:
               - number.set:
                   id: ACChgEnd1Raw
@@ -6066,7 +6070,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgStart2Raw).state;
+                return !id(ACChgStart2Raw).has_state() || new_raw != (uint16_t)id(ACChgStart2Raw).state;
             then:
               - number.set:
                   id: ACChgStart2Raw
@@ -6090,7 +6094,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgEnd2Raw).state;
+                return !id(ACChgEnd2Raw).has_state() || new_raw != (uint16_t)id(ACChgEnd2Raw).state;
             then:
               - number.set:
                   id: ACChgEnd2Raw
@@ -6114,7 +6118,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgStart3Raw).state;
+                return !id(ACChgStart3Raw).has_state() || new_raw != (uint16_t)id(ACChgStart3Raw).state;
             then:
               - number.set:
                   id: ACChgStart3Raw
@@ -6138,7 +6142,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ACChgEnd3Raw).state;
+                return !id(ACChgEnd3Raw).has_state() || new_raw != (uint16_t)id(ACChgEnd3Raw).state;
             then:
               - number.set:
                   id: ACChgEnd3Raw
@@ -6163,7 +6167,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgStart1Raw).state;
+                return !id(PVChgStart1Raw).has_state() || new_raw != (uint16_t)id(PVChgStart1Raw).state;
             then:
               - number.set:
                   id: PVChgStart1Raw
@@ -6187,7 +6191,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgEnd1Raw).state;
+                return !id(PVChgEnd1Raw).has_state() || new_raw != (uint16_t)id(PVChgEnd1Raw).state;
             then:
               - number.set:
                   id: PVChgEnd1Raw
@@ -6211,7 +6215,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgStart2Raw).state;
+                return !id(PVChgStart2Raw).has_state() || new_raw != (uint16_t)id(PVChgStart2Raw).state;
             then:
               - number.set:
                   id: PVChgStart2Raw
@@ -6235,7 +6239,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgEnd2Raw).state;
+                return !id(PVChgEnd2Raw).has_state() || new_raw != (uint16_t)id(PVChgEnd2Raw).state;
             then:
               - number.set:
                   id: PVChgEnd2Raw
@@ -6259,7 +6263,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgStart3Raw).state;
+                return !id(PVChgStart3Raw).has_state() || new_raw != (uint16_t)id(PVChgStart3Raw).state;
             then:
               - number.set:
                   id: PVChgStart3Raw
@@ -6283,7 +6287,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(PVChgEnd3Raw).state;
+                return !id(PVChgEnd3Raw).has_state() || new_raw != (uint16_t)id(PVChgEnd3Raw).state;
             then:
               - number.set:
                   id: PVChgEnd3Raw
@@ -6308,7 +6312,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgStart1Raw).state;
+                return !id(ForcedDischgStart1Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgStart1Raw).state;
             then:
               - number.set:
                   id: ForcedDischgStart1Raw
@@ -6332,7 +6336,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgEnd1Raw).state;
+                return !id(ForcedDischgEnd1Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgEnd1Raw).state;
             then:
               - number.set:
                   id: ForcedDischgEnd1Raw
@@ -6356,7 +6360,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgStart2Raw).state;
+                return !id(ForcedDischgStart2Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgStart2Raw).state;
             then:
               - number.set:
                   id: ForcedDischgStart2Raw
@@ -6380,7 +6384,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgEnd2Raw).state;
+                return !id(ForcedDischgEnd2Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgEnd2Raw).state;
             then:
               - number.set:
                   id: ForcedDischgEnd2Raw
@@ -6404,7 +6408,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgStart3Raw).state;
+                return !id(ForcedDischgStart3Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgStart3Raw).state;
             then:
               - number.set:
                   id: ForcedDischgStart3Raw
@@ -6428,7 +6432,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(ForcedDischgEnd3Raw).state;
+                return !id(ForcedDischgEnd3Raw).has_state() || new_raw != (uint16_t)id(ForcedDischgEnd3Raw).state;
             then:
               - number.set:
                   id: ForcedDischgEnd3Raw
@@ -6455,7 +6459,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeStart1Raw).state;
+                return !id(OffGridModeStart1Raw).has_state() || new_raw != (uint16_t)id(OffGridModeStart1Raw).state;
             then:
               - number.set:
                   id: OffGridModeStart1Raw
@@ -6479,7 +6483,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeEnd1Raw).state;
+                return !id(OffGridModeEnd1Raw).has_state() || new_raw != (uint16_t)id(OffGridModeEnd1Raw).state;
             then:
               - number.set:
                   id: OffGridModeEnd1Raw
@@ -6503,7 +6507,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeStart2Raw).state;
+                return !id(OffGridModeStart2Raw).has_state() || new_raw != (uint16_t)id(OffGridModeStart2Raw).state;
             then:
               - number.set:
                   id: OffGridModeStart2Raw
@@ -6527,7 +6531,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeEnd2Raw).state;
+                return !id(OffGridModeEnd2Raw).has_state() || new_raw != (uint16_t)id(OffGridModeEnd2Raw).state;
             then:
               - number.set:
                   id: OffGridModeEnd2Raw
@@ -6551,7 +6555,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeStart3Raw).state;
+                return !id(OffGridModeStart3Raw).has_state() || new_raw != (uint16_t)id(OffGridModeStart3Raw).state;
             then:
               - number.set:
                   id: OffGridModeStart3Raw
@@ -6575,7 +6579,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(OffGridModeEnd3Raw).state;
+                return !id(OffGridModeEnd3Raw).has_state() || new_raw != (uint16_t)id(OffGridModeEnd3Raw).state;
             then:
               - number.set:
                   id: OffGridModeEnd3Raw
@@ -6600,7 +6604,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(GridPeakShavingStart1Raw).state;
+                return !id(GridPeakShavingStart1Raw).has_state() || new_raw != (uint16_t)id(GridPeakShavingStart1Raw).state;
             then:
               - number.set:
                   id: GridPeakShavingStart1Raw
@@ -6624,7 +6628,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(GridPeakShavingEnd1Raw).state;
+                return !id(GridPeakShavingEnd1Raw).has_state() || new_raw != (uint16_t)id(GridPeakShavingEnd1Raw).state;
             then:
               - number.set:
                   id: GridPeakShavingEnd1Raw
@@ -6648,7 +6652,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(GridPeakShavingStart2Raw).state;
+                return !id(GridPeakShavingStart2Raw).has_state() || new_raw != (uint16_t)id(GridPeakShavingStart2Raw).state;
             then:
               - number.set:
                   id: GridPeakShavingStart2Raw
@@ -6672,7 +6676,7 @@ datetime:
             condition:
               lambda: |-
                 uint16_t new_raw = (uint16_t)((x.minute << 8) | (x.hour & 0xFF));
-                return new_raw != (uint16_t)id(GridPeakShavingEnd2Raw).state;
+                return !id(GridPeakShavingEnd2Raw).has_state() || new_raw != (uint16_t)id(GridPeakShavingEnd2Raw).state;
             then:
               - number.set:
                   id: GridPeakShavingEnd2Raw

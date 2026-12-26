@@ -64,6 +64,9 @@
 # normal 18 s after turning the mode off. HR 67 = 10 was rejected with HR 160 = 11, and 15 was accepted.
 # NOT TESTED: this switch itself, surplus solar during a freeze, and a grid outage during a freeze.
 #
+# ESPHome numbers start at 0, not NAN, so the lambdas below check has_state() before trusting a setting. Without it, the
+# controls showed 0 for up to a minute after a boot, and a 0 W limit set in that time was skipped as already set.
+#
 # Requires flexboss21.yaml (uses ChargeCurr, DischgCurr, BatCapacity, SOC, MaxChgCurr, Pcharge, Pdischarge,
 # ACChgSOCLimit, ACChgStartSOC, FuncEn4_BatteryBackup, rmw_FuncEn4_RawValue, uFuncEn2_RawValue and
 # their fresh_* flags).
@@ -160,7 +163,7 @@ script:
           const int want = (std::isnan(watts) || watts <= 0) ? 0
                            : (int) ceilf(watts / ${power_limit_nominal_volts});
           const float have = amps->state;
-          if (!std::isnan(have) && want == (int) lroundf(have)) return;
+          if (amps->has_state() && !std::isnan(have) && want == (int) lroundf(have)) return;
           ESP_LOGI("power_limit", "%s: %.0f W / %d V -> %d A (was %.0f A)",
                    discharge ? "discharge" : "charge", watts, ${power_limit_nominal_volts}, want, have);
           auto call = amps->make_call();
@@ -245,7 +248,7 @@ script:
             - script.wait: freeze_read_soc_stop
             - lambda: |-
                 const float stop = id(ACChgSOCLimit).state, start = id(ACChgStartSOC).state, soc = id(SOC).state;
-                if (std::isnan(stop) || std::isnan(start) || std::isnan(soc)) {
+                if (std::isnan(stop) || !id(ACChgStartSOC).has_state() || std::isnan(start) || std::isnan(soc)) {
                   ESP_LOGW("freeze", "Not started: the inverter settings haven't been read");
                   return;
                 }
@@ -447,6 +450,7 @@ number:
     update_interval: 5s
     lambda: |-
       // During a freeze charge HR 67 is held low; show the limit that comes back afterward.
+      if (id(freeze_saved_soc) < 0 && !id(ACChgSOCLimit).has_state()) return {};
       const float stop = id(freeze_saved_soc) >= 0 ? (float) id(freeze_saved_soc) : id(ACChgSOCLimit).state;
       if (std::isnan(stop)) return {};
       return std::min(stop, 100.0f);
@@ -468,7 +472,7 @@ number:
     update_interval: 10s
     lambda: |-
       const float a = id(ChargeCurr).state;
-      if (std::isnan(a)) return {};
+      if (!id(ChargeCurr).has_state() || std::isnan(a)) return {};
       return std::min(a * ${power_limit_nominal_volts}, (float) ${battery_power_limit_max});
     set_action:
       - script.execute:
@@ -489,7 +493,7 @@ number:
     update_interval: 10s
     lambda: |-
       const float a = id(DischgCurr).state;
-      if (std::isnan(a)) return {};
+      if (!id(DischgCurr).has_state() || std::isnan(a)) return {};
       return std::min(a * ${power_limit_nominal_volts}, (float) ${battery_power_limit_max});
     set_action:
       - script.execute:
