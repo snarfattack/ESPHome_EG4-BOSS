@@ -4,6 +4,7 @@
 #   Predbat Battery SOC        soc_percent    reads 100 % once the BMS stops charging above 97 %
 #   Predbat Battery Power      battery_power  positive = discharge (don't set battery_power_invert)
 #   Battery Charge / Discharge Power Limit    charge_rate / discharge_rate, in watts (see below)
+#   Predbat Charge Limit       charge_limit   AC charge SOC stop, writes 101 % when Predbat asks for 100 % (see below)
 #   Predbat Freeze Charge      charge_freeze_service: hold the battery, house runs on grid and solar (see below)
 #
 # For grid presence use "Grid Connected Status" in flexboss21.yaml.
@@ -26,6 +27,21 @@
 #
 # A write only happens when a value is set from HA and the amps differ from the inverter's
 # current setting. Nothing is written at boot.
+#
+# ---- Charge limit ----
+# "Predbat Charge Limit" is AC Charge Mode SOC Stop (HR 67) for Predbat. At 100 % the inverter stops charging as soon as
+# the BMS reports 100 %. At 101 % it never stops on SOC, so the BMS ends the charge and the batteries can balance.
+#
+#   write: 100 -> 101, anything lower is written as is. It's read back, and if the inverter refused 101, 100 is written.
+#   read:  101 -> 100, so Predbat sees the value it asked for and doesn't write it again every cycle.
+#
+# If HR 67 is at exactly 100 (set in the portal, for example), this also shows 100, and Predbat sees nothing to change.
+# It becomes 101 the next time 100 is set here.
+#
+# During a Predbat freeze charge, HR 67 must stay low, so a new limit is only remembered and is written when the freeze ends.
+#
+# The FAAB-2727 code accepts HR 160 + 1 to 101 for HR 67 (write check at 0x08046980, read 2026-12-26).
+# NOT TESTED on the inverter yet.
 #
 # ---- Freeze charge ----
 # Freeze charge = the battery doesn't power the house, solar can still charge it, and it doesn't charge from the grid.
@@ -169,6 +185,53 @@ script:
           timeout: ${rmw_read_timeout}
       - lambda: |-
           if (!id(fresh_uFuncEn2_RawValue) || !id(fresh_FuncEn4_RawValue)) id(ACChgSOCLimit).state = NAN;
+
+  # See "Charge limit" at the top.
+  - id: write_charge_limit
+    mode: restart
+    parameters:
+      percent: float
+    then:
+      - if:
+          condition:
+            lambda: 'return !std::isnan(percent);'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(freeze_saved_soc) >= 0;'
+                then:
+                  - lambda: |-
+                      id(freeze_saved_soc) = percent >= 100 ? 101 : (int) lroundf(percent);
+                      ESP_LOGI("charge_limit", "Freeze charge is on, %d %% will be set when it ends", id(freeze_saved_soc));
+                else:
+                  - number.set:
+                      id: ACChgSOCLimit
+                      value: !lambda 'return percent >= 100 ? 101.0f : roundf(percent);'
+                  - delay: 1s
+                  # Read it back. Blank it first, so a cached value doesn't count.
+                  - lambda: 'id(ACChgSOCLimit).state = NAN;'
+                  - component.update: inv_hold
+                  - delay: ${rmw_settle}
+                  - wait_until:
+                      condition:
+                        lambda: 'return !std::isnan(id(ACChgSOCLimit).state);'
+                      timeout: ${rmw_read_timeout}
+                  - lambda: |-
+                      if (id(freeze_saved_soc) >= 0) return;  // a freeze started meanwhile and owns HR 67 now
+                      const float want = percent >= 100 ? 101.0f : roundf(percent);
+                      const float stop = id(ACChgSOCLimit).state;
+                      if (std::isnan(stop)) {
+                        ESP_LOGW("charge_limit", "Couldn't read SOC Stop back after writing %.0f %%", want);
+                      } else if (stop == want) {
+                        ESP_LOGI("charge_limit", "SOC Stop is %.0f %%", stop);
+                      } else if (want == 101.0f && stop != 100.0f) {
+                        ESP_LOGW("charge_limit", "The inverter kept SOC Stop at %.0f %% instead of 101 %%, writing 100 %%", stop);
+                        auto call = id(ACChgSOCLimit).make_call();
+                        call.set_value(100);
+                        call.perform();
+                      } else {
+                        ESP_LOGW("charge_limit", "The inverter kept SOC Stop at %.0f %% instead of %.0f %%", stop, want);
+                      }
 
   - id: freeze_charge_on
     mode: single
@@ -371,6 +434,27 @@ switch:
       - script.execute: freeze_charge_off
 
 number:
+  # See "Charge limit" at the top. Shows 100 when the inverter is set to 101.
+  - platform: template
+    name: "Predbat Charge Limit"
+    id: PredbatChargeLimit
+    icon: "mdi:battery-charging-high"
+    unit_of_measurement: "%"
+    mode: box
+    min_value: 0
+    max_value: 100
+    step: 1
+    update_interval: 5s
+    lambda: |-
+      // During a freeze charge HR 67 is held low; show the limit that comes back afterward.
+      const float stop = id(freeze_saved_soc) >= 0 ? (float) id(freeze_saved_soc) : id(ACChgSOCLimit).state;
+      if (std::isnan(stop)) return {};
+      return std::min(stop, 100.0f);
+    set_action:
+      - script.execute:
+          id: write_charge_limit
+          percent: !lambda 'return x;'
+
   - platform: template
     name: "Battery Charge Power Limit"
     id: ChargePowerLimitW
