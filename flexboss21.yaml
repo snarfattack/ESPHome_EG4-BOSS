@@ -289,7 +289,7 @@ binary_sensor:
     bitmask: 0x0023
 
   # ---- Read-only status bits, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
-  # From a trace of our own firmware (FAAB-2727): lxp-firmware docs/67-flexboss21-faab-2727.md. The bit names
+  # From a trace of our own firmware (FAAB-2727): lxp-firmware docs/68-flexboss21-faab-2727.md. The bit names
   # come from pylxpweb's register map. Read-only on purpose: compare with the portal before adding any control.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -520,7 +520,7 @@ sensor:
       - multiply: 0.1
 
   # IR 13: "Grid Voltage - S" until 2026-12-26 (Modbus PDF name), but not a voltage on FAAB-2727 (firmware trace,
-  # lxp-firmware docs/67). The low byte holds two codes as decimal digits, the LCD's "NoDis/chgReason": ones = why it
+  # lxp-firmware docs/68). The low byte holds two codes as decimal digits, the LCD's "NoDis/chgReason": ones = why it
   # isn't discharging, tens = why it isn't charging. The codes aren't decoded, and the high byte is unidentified.
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -553,7 +553,7 @@ sensor:
     lambda: 'return (int) x / 10;'
 
   # IR 14: "Grid Voltage - T" until 2026-12-26 (Modbus PDF name), but a DSP counter on FAAB-2727 (firmware trace,
-  # lxp-firmware docs/67). It's the second number of the LCD's "OCP/Grid OnOff Cnt" row; the first is IR 151. The name
+  # lxp-firmware docs/68). It's the second number of the LCD's "OCP/Grid OnOff Cnt" row; the first is IR 151. The name
   # comes from that label. VERIFIED on the inverter 2026-12-26: turning the grid off and back on took it 144 -> 145 -> 146,
   # so it adds 1 each way and one outage counts as 2.
   - platform: modbus_controller
@@ -645,7 +645,7 @@ sensor:
        - multiply: 0.1
 
   # IR 21, 22: "Inverter Voltage Off Grid (EPS) - S" and "- T" until 2026-12-26 (Modbus PDF names). On FAAB-2727 they're
-  # the LCD's "ExitReason1/2" (firmware trace, lxp-firmware docs/67). The codes aren't decoded. Only a hint: on the XR 60,
+  # the LCD's "ExitReason1/2" (firmware trace, lxp-firmware docs/68). The codes aren't decoded. Only a hint: on the XR 60,
   # IR 21 is four 4-bit codes for why it last left four operating modes (1 stop ordered, 2 fault, 3 over-current or
   # parallel stop, 7/8 grid lost).
   - platform: modbus_controller
@@ -1167,7 +1167,7 @@ sensor:
     
   # IR 67 isn't useful here, commented out 2026-12-26. For battery temperatures use the BMS cell temperatures, IR 103/104.
   # On FAAB-2727 with a lithium battery it's a BMS temperature word + 5 (- 5 if negative), and only lithium brands 17 and
-  # 21 fill that word (firmware trace, lxp-firmware docs/67). With any other brand it always reads 0 + 5 = 5, which is what
+  # 21 fill that word (firmware trace, lxp-firmware docs/68). With any other brand it always reads 0 + 5 = 5, which is what
   # two owners see. It says nothing about inverter health. The + 5 looks like rounding for a missing divide by 10.
   # With a non-lithium type, lithium brand 30/31 or HR 226 bit 13 set, it's a battery temperature from an analog input.
   # It was "Over-current Trip Count" for a few days, from the 18kPV's older FAAB-1Bxx firmware. Here that count is IR 151.
@@ -2335,7 +2335,7 @@ sensor:
     value_type: U_WORD
 
   # IR 151: "AFCI Arc Max CH3" until 2026-12-26 (Modbus PDF name). On FAAB-2727 it's the DSP's count of hardware
-  # over-current trips, the first number of the LCD's "OCP/Grid OnOff Cnt" row (firmware trace, lxp-firmware docs/67).
+  # over-current trips, the first number of the LCD's "OCP/Grid OnOff Cnt" row (firmware trace, lxp-firmware docs/68).
   # NOT VERIFIED against the LCD. Nothing clears it while the DSP runs, so it should restart from 0 with the DSP, and it
   # wraps at 65535. The DSP forces one trip at startup, so 1 or 2 after a restart is normal. Read a constant 16 in December
   # 2026, cause unknown. It stayed at 16 when the grid was turned off and on (2026-12-26). A steady value isn't a concern; one that climbs is worth looking into.
@@ -2610,7 +2610,7 @@ sensor:
   # The unused sensors are commented out below, not deleted, so this doesn't get repeated.
   # Not checked yet, so left in but disabled by default: IR 195/196 (needs a running generator). A trace of this
   # firmware says they aren't served and always read 0, like IR 186, 187, 190-192 and 205
-  # (lxp-firmware docs/67-flexboss21-faab-2727.md).
+  # (lxp-firmware docs/68-flexboss21-faab-2727.md).
   #
   # lxp-firmware says that on the 18kPV (FAAB-1Bxx) IR 186-245 return a copy of HR 186-245 from the
   # last holding-register read. That was not seen on the FlexBOSS: IR 195, 197 and 198 read 0 while
@@ -2802,7 +2802,7 @@ sensor:
   #   value_type: U_WORD
 
   # Quick charge countdown. It was commented out as unused because it read 0 for days, but that's because it
-  # only counts during a quick charge, not a normal AC charge (lxp-firmware docs/67-flexboss21-faab-2727.md).
+  # only counts during a quick charge, not a normal AC charge (lxp-firmware docs/68-flexboss21-faab-2727.md).
   # It was read as two registers; IR 211 isn't served, so it's one. NOT VERIFIED until it's seen counting down.
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2858,8 +2858,23 @@ sensor:
 #Holding Registers ***************************************************************
 
   # ---- Read-only settings, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
-  # Registers from a trace of FAAB-2727 (lxp-firmware docs/67-flexboss21-faab-2727.md), names from pylxpweb.
+  # Registers from a trace of FAAB-2727 (lxp-firmware docs/68-flexboss21-faab-2727.md), names from pylxpweb.
   # Read-only on purpose: compare with the portal before turning any of them into a control.
+
+  # Power rating code: HR 0 bits 5-7, plus HR 1 bit 8 as the 4th bit. On FAAB-2727 it sets the inverter's own limit for
+  # HR 66, 74 and 82 (lxp-firmware docs/67-firmware-family-rating-codes.md and docs/68). Codes 6, 8, 10 and 11 = 12 kW,
+  # 9 = 10 kW. 8 is expected for a FlexBOSS21, NOT VERIFIED. Read-only: never write the code.
+  - platform: template
+    name: "Power Rating Code"
+    id: PowerRatingCode
+    entity_category: diagnostic
+    icon: "mdi:identifier"
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      const float r0 = id(register0_raw).state, r1 = id(reg1).state;
+      if (std::isnan(r0) || std::isnan(r1)) return {};
+      return (float) ((((uint16_t) r1 >> 8) & 1) * 8 + (((uint16_t) r0 >> 5) & 7));
 
   # Quick charge length in minutes. The inverter sets it to 60 when quick charge starts and 0 when it stops, and the
   # firmware counts it down once a minute. "Remaining Charge Time" (IR 210) is the same countdown in seconds.
@@ -2960,7 +2975,7 @@ text_sensor:
 
   # Register 6, split 2026-12-24 (was one raw "Internal Fault" value such as 2F00). It holds two separate bytes and is
   # mostly not a fault. From a trace of our own firmware, FAAB-2727 ARM and DSP (lxp-firmware
-  # docs/67-flexboss21-faab-2727.md).
+  # docs/68-flexboss21-faab-2727.md).
   #
   # Mode ranges VERIFIED against Working Mode in Home Assistant history, 2026-12-17 to 12-24: 487 of 491 changes matched.
   # The other 4 were between PV Charge + On Grid and PV + Battery On Grid, which fits the lag. Seen: 02 05 07 08 17 21
@@ -3265,7 +3280,7 @@ text_sensor:
       return serial;  
 
   # ---- Read-only time windows, added 2026-12-23. NOT VERIFIED against the EG4 portal yet ----
-  # From lxp-firmware docs/67-flexboss21-faab-2727.md. Hour in the low byte, minute in the high byte,
+  # From lxp-firmware docs/68-flexboss21-faab-2727.md. Hour in the low byte, minute in the high byte,
   # like the AC charge windows. Generator run (HR 256-259).
   # HR 256 starts a new read: joining it to the previous one would pass the 125-register limit.
   - platform: modbus_controller
@@ -3570,7 +3585,7 @@ select:
 
   # HR 179 bits 9 (charge) and 10 (discharge). Two selects until 2026-12-23, "Battery Charge Control" and "Battery
   # discharge Control", merged because the inverter always keeps both bits equal: changing either one, in the EG4
-  # portal or from HA, changed the other (tested 2026-12-23, also in lxp-firmware docs/67-flexboss21-faab-2727.md).
+  # portal or from HA, changed the other (tested 2026-12-23, also in lxp-firmware docs/68-flexboss21-faab-2727.md).
   - platform: template
     name: "Battery Charge-Discharge Control"
     id: uFuncEn2_ubBatChgDischgcontrol
@@ -4453,7 +4468,7 @@ number:
     write_lambda: "return x * 10.0;" 
     
   # A trace of FAAB-2727 says HR 147 isn't served, so it always reads 0
-  # (lxp-firmware docs/67-flexboss21-faab-2727.md). Kept to check during the YamBMS work.
+  # (lxp-firmware docs/68-flexboss21-faab-2727.md). Kept to check during the YamBMS work.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
