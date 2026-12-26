@@ -519,41 +519,55 @@ sensor:
     filters: 
       - multiply: 0.1
 
-    # this is Phase S grid voltage per the Modbus PDF. On FAAB firmware (lxp-firmware, 18kPV) IR 13 is not a voltage:
-    # the low byte is the LCD's no-discharge / no-charge reason code. Disabled; not used on split-phase.
+  # IR 13: "Grid Voltage - S" until 2026-12-26 (Modbus PDF name), but not a voltage on FAAB-2727 (firmware trace,
+  # lxp-firmware docs/67). The low byte holds two codes as decimal digits, the LCD's "NoDis/chgReason": ones = why it
+  # isn't discharging, tens = why it isn't charging. The codes aren't decoded, and the high byte is unidentified.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Grid Voltage - S"
-    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
-    id: VacS
+    name: "No Discharge Reason"
+    disabled_by_default: true  # codes not decoded
+    id: NoDischargeReason
+    entity_category: diagnostic
+    icon: "mdi:help-circle-outline"
     register_type: read
-    #register_count: 4
     address: 13
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 2
+    accuracy_decimals: 0
     value_type: U_WORD
-    filters: 
-      - multiply: 0.1
+    bitmask: 0x00FF
+    lambda: 'return (int) x % 10;'
 
-    # this is Phase T grid voltage per the Modbus PDF. On FAAB firmware (lxp-firmware, 18kPV) IR 14 is a count of
-    # grid on/off switches (LCD "OCP/Grid OnOff Cnt", next to IR 67). Disabled; not used on split-phase.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Grid Voltage - T"
-    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
-    id: VacT
+    name: "No Charge Reason"
+    disabled_by_default: true  # codes not decoded
+    id: NoChargeReason
+    entity_category: diagnostic
+    icon: "mdi:help-circle-outline"
     register_type: read
-    #register_count: 4
-    address: 14
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 2
+    address: 13
+    accuracy_decimals: 0
     value_type: U_WORD
-    filters: 
-      - multiply: 0.1
+    bitmask: 0x00FF
+    lambda: 'return (int) x / 10;'
+
+  # IR 14: "Grid Voltage - T" until 2026-12-26 (Modbus PDF name), but a DSP counter on FAAB-2727 (firmware trace,
+  # lxp-firmware docs/67). It's the second number of the LCD's "OCP/Grid OnOff Cnt" row; the first is IR 151. The name
+  # comes from that label. VERIFIED on the inverter 2026-12-26: turning the grid off and back on took it 144 -> 145 -> 146,
+  # so it adds 1 each way and one outage counts as 2.
+  - platform: modbus_controller
+    modbus_controller_id: inv_read
+    reuse_previous_range: true
+    name: "Grid On-Off Count"
+    id: GridOnOffCount
+    entity_category: diagnostic
+    icon: "mdi:counter"
+    register_type: read
+    address: 14
+    accuracy_decimals: 0
+    value_type: U_WORD
+    state_class: total_increasing
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -630,35 +644,35 @@ sensor:
     filters:
        - multiply: 0.1
 
+  # IR 21, 22: "Inverter Voltage Off Grid (EPS) - S" and "- T" until 2026-12-26 (Modbus PDF names). On FAAB-2727 they're
+  # the LCD's "ExitReason1/2" (firmware trace, lxp-firmware docs/67). The codes aren't decoded. Only a hint: on the XR 60,
+  # IR 21 is four 4-bit codes for why it last left four operating modes (1 stop ordered, 2 fault, 3 over-current or
+  # parallel stop, 7/8 grid lost).
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Inverter Voltage Off Grid (EPS) - S"
-    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
-    id: VepsS
+    name: "Exit Reason 1"
+    disabled_by_default: true  # codes not decoded
+    id: ExitReason1
+    entity_category: diagnostic
+    icon: "mdi:help-circle-outline"
     register_type: read
     address: 21
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
+    accuracy_decimals: 0
     value_type: U_WORD
-    filters:
-       - multiply: 0.1
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "Inverter Voltage Off Grid (EPS) - T"
-    disabled_by_default: true  # three-phase only; not used on split-phase FlexBOSS
-    id: VepsT
+    name: "Exit Reason 2"
+    disabled_by_default: true  # codes not decoded
+    id: ExitReason2
+    entity_category: diagnostic
+    icon: "mdi:help-circle-outline"
     register_type: read
     address: 22
-    unit_of_measurement: "V"
-    device_class: voltage
-    accuracy_decimals: 1
+    accuracy_decimals: 0
     value_type: U_WORD
-    filters:
-       - multiply: 0.1
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -1112,8 +1126,9 @@ sensor:
     filters:
       - multiply: 0.1
     
-  # IR 64-66 on FAAB firmware (lxp-firmware, 18kPV LCD Data > Other): IR 64 = T0, the low-voltage (BDC) board,
-  # not an "internal ring"; IR 65 = T1, transformer; IR 66 = T2, inverter board. Whole °C, signed.
+  # IR 64, 65, 66 and 108 are T0, T1, T2 and T3 on the FlexBOSS LCD (Data > Other, LCD V25). The 18kPV menu map calls them
+  # the low-voltage (BDC) board, transformer, inverter board and high-voltage DC board. That the FlexBOSS sensors sit
+  # in the same places is assumed. Whole °C, signed (IR 108: 0.1 °C).
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -1150,23 +1165,24 @@ sensor:
     value_type: S_WORD
     state_class: measurement
     
-  # IR 67 is not a battery temperature on FAAB firmware. lxp-firmware traces it on the 18kPV (FAAB-1Bxx)
-  # to the DSP's hardware over-current (cycle-by-cycle) trip counter, shown on the LCD as
-  # "OCP/Grid OnOff Cnt" next to IR 14. Raw u16, no unit, wraps at 65535.
-  # FlexBOSS (FAAB-2727): read a constant 5 ("41 °F") in December 2026 with the garage above 50 °F.
-  # Battery cell temperatures come from the BMS: IR 103/104.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Over-current Trip Count"
-    id: OcpCount
-    entity_category: diagnostic
-    icon: "mdi:counter"
-    register_type: read
-    address: 67
-    accuracy_decimals: 0
-    value_type: U_WORD
-    state_class: total_increasing
+  # IR 67 isn't useful here, commented out 2026-12-26. For battery temperatures use the BMS cell temperatures, IR 103/104.
+  # On FAAB-2727 with a lithium battery it's a BMS temperature word + 5 (- 5 if negative), and only lithium brands 17 and
+  # 21 fill that word (firmware trace, lxp-firmware docs/67). With any other brand it always reads 0 + 5 = 5, which is what
+  # two owners see. It says nothing about inverter health. The + 5 looks like rounding for a missing divide by 10.
+  # With a non-lithium type, lithium brand 30/31 or HR 226 bit 13 set, it's a battery temperature from an analog input.
+  # It was "Over-current Trip Count" for a few days, from the 18kPV's older FAAB-1Bxx firmware. Here that count is IR 151.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Over-current Trip Count"
+  #   id: OcpCount
+  #   entity_category: diagnostic
+  #   icon: "mdi:counter"
+  #   register_type: read
+  #   address: 67
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #   state_class: total_increasing
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2109,7 +2125,7 @@ sensor:
 
   # IR 142: LCD "Inv/Rec CurrLimit", one byte each: low byte = inverter, high byte = rectifier (AC charge).
   # IR 143: LCD "Dis/chg CurrLimit": low byte = discharge, high byte = charge.
-  # lxp-firmware rates the names high but the unit (A, from the LCD only) medium.
+  # Names and byte order match the FlexBOSS LCD V25 files, which show them in A.
   # First FlexBOSS reading: IR 142 = 102 (inverter 102, rectifier 0), IR 143 = 3 (discharge 3, charge 0).
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2168,7 +2184,9 @@ sensor:
     value_type: U_WORD
 
   # IR 144: two raw "limit reason" codes, no documented meanings (LCD "Inv/Rec LimitReason" in the
-  # low byte, "Dis/chg LimitReason" in the high byte). Not AFCI flags on FAAB firmware. The old
+  # low byte, "Dis/chg LimitReason" in the high byte). Each byte is two codes as decimal digits (FAAB-2727 trace):
+  # low byte tens = inverter, ones = rectifier; high byte tens = discharge, ones = charge. So 110 = inverter 11,
+  # rectifier 0, and 20 = discharge 2, charge 0. Not AFCI flags on FAAB firmware. The old
   # per-bit "AFCI Arc Alarm" / "AFCI Self Test Result" sensors were bits of these codes and are gone.
   # First FlexBOSS reading: 5230 = 0x146E (inverter/rectifier 110, discharge/charge 20).
   - platform: modbus_controller
@@ -2231,11 +2249,11 @@ sensor:
   #   148  0x0303 -> 0x0503   low byte: why the relay is open; high byte: why the grid isn't accepted
   #   149  0                  battery firmware update result
   #   150  0                  DSP start-up flags
-  #   151  16 (constant)      parallel-start block reason, 1-13 (16 doesn't fit)
+  #   151  16 (constant)      not that here: the over-current trip count on FAAB-2727, see below
   #   152  0                  internal event counter
   # IR 148 went from 771 (0x0303) to 1283 (0x0503) at 10:19:42 on 2026-12-23, around the start of the
   # grid-off test, and was still 0x0503 after the grid came back. So the high byte looks like the last
-  # grid-reject reason (3 -> 5). One event only: not proven, and the codes aren't decoded.
+  # grid-reject reason (3 -> 5). A second test on 2026-12-26 fits that (5 -> 3). The codes aren't decoded.
   # A 0 doesn't prove 146, 149, 150 and 152 are unused: they may only change on rare events. They stay
   # in, disabled by default.
 
@@ -2265,7 +2283,9 @@ sensor:
     
   # IR 148: was "AFCI Arc CH4" (whole register). Split into two raw codes, meanings per the XR 60 and not
   # proven on the FlexBOSS; see the IR 146-152 note above. Enabled, so HA history records grid events.
-  # Seen so far: grid 3 -> 5 around the start of the 2026-12-23 grid-off test; relay stayed at 3.
+  # Seen so far: grid 3 -> 5 around the start of the 2026-12-23 grid-off test, and 5 -> 3 at the start of the 2026-12-26
+  # one (10:50:55 AM). It kept the new code after the grid came back, so it looks like the reason for the last grid loss.
+  # The relay code was 3 throughout both.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2314,17 +2334,24 @@ sensor:
     accuracy_decimals: 0
     value_type: U_WORD
 
+  # IR 151: "AFCI Arc Max CH3" until 2026-12-26 (Modbus PDF name). On FAAB-2727 it's the DSP's count of hardware
+  # over-current trips, the first number of the LCD's "OCP/Grid OnOff Cnt" row (firmware trace, lxp-firmware docs/67).
+  # NOT VERIFIED against the LCD. Nothing clears it while the DSP runs, so it should restart from 0 with the DSP, and it
+  # wraps at 65535. The DSP forces one trip at startup, so 1 or 2 after a restart is normal. Read a constant 16 in December
+  # 2026, cause unknown. It stayed at 16 when the grid was turned off and on (2026-12-26). A steady value isn't a concern; one that climbs is worth looking into.
+  # Not named "Over-current Trip Count", because IR 67 had that name and Home Assistant could join the two histories.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
-    name: "AFCI Arc Max CH3"
-    disabled_by_default: true  # low confidence on FAAB firmware (lxp-firmware)
-    id: AFCI_MaxArcCH3
+    name: "Hardware Over-current Trips"
+    id: HwOverCurrentTrips
     entity_category: diagnostic
+    icon: "mdi:counter"
     register_type: read
     address: 151
     accuracy_decimals: 0
     value_type: U_WORD
+    state_class: total_increasing
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -2937,8 +2964,11 @@ text_sensor:
   #
   # Mode ranges VERIFIED against Working Mode in Home Assistant history, 2026-12-17 to 12-24: 487 of 491 changes matched.
   # The other 4 were between PV Charge + On Grid and PV + Battery On Grid, which fits the lag. Seen: 02 05 07 08 17 21
-  # 24 2B 2C 2D 2F 31 35 37 3D 43. Not seen: Battery Off Grid, PV + Battery Off Grid, PV Off Grid, Fault, Programming.
+  # 24 2B 2C 2D 2F 31 35 37 3D 43. A grid-off test on 2026-12-26 added 3B with PV + Battery Off Grid, and 3D and 24 matched
+  # again. Not seen: Battery Off Grid, PV Off Grid, Fault, Programming.
   # What each number within a mode means isn't verified.
+  # The LCD shows this register as "InnerFlag/Run Trace" (LCD V25): Run Trace is the high byte in decimal (2F = 47), and
+  # InnerFlag is flags 04, 08 and 10 only, shown as 1, 2 and 4.
   #
   # High byte: a number for why the inverter stayed in its current mode. Each mode has its own numbers (hex), and
   # the number can lag briefly after a mode change:
@@ -2969,7 +2999,9 @@ text_sensor:
   # Flag names are NOT VERIFIED: only 04 was seen, constantly, 2026-12-17 to 12-24.
   # 01, 02 and 20 don't appear in Warning Code or Fault Code, because the inverter removes them there. They also
   # drive "Internal Fault Detected" (binary_sensor). Their names come from the 18kPV's fault list.
-  # 04, 08 and 10 show which hardware current limit tripped last. They stay on afterward and aren't a fault by themselves.
+  # 04, 08 and 10 show which current limit inputs were active at the most recent hardware trip. They stay until the next
+  # trip or a DSP restart, and aren't a fault by themselves. The trip count is IR 151. Which current each input watches
+  # isn't traced. The trip the DSP forces at startup shouldn't set them, so 04 suggests at least one real trip.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
