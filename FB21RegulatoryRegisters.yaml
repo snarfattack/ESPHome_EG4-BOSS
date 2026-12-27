@@ -2,17 +2,42 @@
 #       This exposes registers that SHOULD NOT BE TOUCHED
 #       Documenting here for completeness just in case someone needs them for so odd power company compliance.
 
+# In Home Assistant, everything here is in its own device, "<your device name> Grid Settings" (needs ESPHome 2026.11 or later).
+# Changes from Home Assistant are refused until "Allow Regulatory Changes" is on. It turns itself off after regulatoryUnlockTime
+# and is always off after a restart. It can't block changes from the EG4 app or the inverter's screen.
+# Every control added here needs the same check: ${regulatoryLockCheck} in a number's or select's write_lambda, the "if" in a switch.
+#
 # Needs flexboss21.yaml in the same device config: the switches use its raw registers (HR 21, HR 179) and its scripts.
 
 substitutions:
   regulatoryRegistersInternal: true #Set this to true to keep HA from having these numbers and being able to adjust them unless absolutely necessary.
+  regulatoryDeviceName: "${friendly_name} Grid Settings"
+  regulatoryUnlockTime: 10min
+  regulatoryLockCheck: 'if (!id(AllowRegulatoryChanges).state) { ESP_LOGW("regulatory", "Not written: Allow Regulatory Changes is off"); return {}; }'
+
+esphome:
+  min_version: 2026.11.0
+  devices:
+    - id: grid_settings
+      name: ${regulatoryDeviceName}
+      relation: via
+
+script:
+  # Turns the permission off again. Turning the switch on starts the time over.
+  - id: RegulatoryLockTimer
+    mode: restart
+    then:
+      - delay: ${regulatoryUnlockTime}
+      - switch.turn_off: AllowRegulatoryChanges
 
 select:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "ReactivePowerCMDType"
+    device_id: grid_settings
     id: ReactivePowerCMDType
     address: 59
+    write_lambda: "${regulatoryLockCheck} return value;"
     value_type: U_WORD
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
@@ -29,8 +54,10 @@ select:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Off-grid Output Voltage Setting"
+    device_id: grid_settings
     id: EPSVoltageSet
     address: 90
+    write_lambda: "${regulatoryLockCheck} return value;"
     value_type: U_WORD
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
@@ -44,8 +71,10 @@ select:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Off-grid Output Frequency Setting"
+    device_id: grid_settings
     id: EPSFreqSet
     address: 91
+    write_lambda: "${regulatoryLockCheck} return value;"
     value_type: U_WORD
     internal: ${regulatoryRegistersInternal}
     optionsmap: 
@@ -59,6 +88,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Volt-Watt V1"
+    device_id: grid_settings
     id: VoltWattV1
     register_type: holding
     address: 181
@@ -75,6 +105,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Volt-Watt V2"
+    device_id: grid_settings
     id: VoltWattV2
     register_type: holding
     address: 182
@@ -91,6 +122,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Volt-Watt Response Time (Raw)"
+    device_id: grid_settings
     id: VoltWattResponseTime
     register_type: holding
     address: 183
@@ -103,6 +135,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Volt-Watt P2"
+    device_id: grid_settings
     id: VoltWattP2
     register_type: holding
     address: 184
@@ -116,6 +149,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Q(V) Reference Voltage"
+    device_id: grid_settings
     id: QVReferenceVoltage
     register_type: holding
     address: 185
@@ -132,6 +166,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Q(V) Reference Adjustment Time"
+    device_id: grid_settings
     id: QVReferenceTime
     register_type: holding
     address: 186
@@ -145,6 +180,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Reactive Power Q(V) curve Q3"
+    device_id: grid_settings
     id: Q3PercentForQV
     register_type: holding
     address: 187
@@ -158,6 +194,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "Reactive Power Q(V) curve Q4"
+    device_id: grid_settings
     id: Q4PercentForQV
     register_type: holding
     address: 188
@@ -171,6 +208,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "P-Q Curve P1"
+    device_id: grid_settings
     id: PQCurveP1
     register_type: holding
     address: 189
@@ -184,6 +222,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "P-Q Curve P2"
+    device_id: grid_settings
     id: PQCurveP2
     register_type: holding
     address: 190
@@ -197,6 +236,7 @@ sensor:
     modbus_controller_id: inv_hold
     reuse_previous_range: true
     name: "P-Q Curve P3"
+    device_id: grid_settings
     id: PQCurveP3
     register_type: holding
     address: 191
@@ -210,8 +250,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Connect Time"
+    device_id: grid_settings
     id: ConnectTime
     address: 23
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "s"
     device_class: duration
@@ -223,8 +265,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reconnect Time"
+    device_id: grid_settings
     id: ReconnectTime
     address: 24
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "s"
     device_class: duration
@@ -236,6 +280,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Voltage Limit Low"
+    device_id: grid_settings
     id: GridVoltConnLow
     address: 25
     register_type: holding
@@ -246,11 +291,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Voltage Limit High"
+    device_id: grid_settings
     id: GridVoltConnHigh
     address: 26
     register_type: holding
@@ -261,7 +307,7 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
    
   # Grid frequency limits: HR 27, 28, 42, 43, 46, 47, 50 and 51. Writing them from HA works on the FlexBOSS21 (FAAB-2727): on
   # 2026-12-26 all eight were set back from 45/65 Hz, and EG4's compliance report then read the new values from the inverter.
@@ -269,6 +315,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit Low"
+    device_id: grid_settings
     id: GridFreqConnLow
     address: 27
     register_type: holding
@@ -279,11 +326,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit High"
+    device_id: grid_settings
     id: GridFreqConnHigh
     address: 28
     register_type: holding
@@ -294,11 +342,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Low"
+    device_id: grid_settings
     id: GridVoltLimit1Low
     address: 29
     register_type: holding
@@ -309,11 +358,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit High"
+    device_id: grid_settings
     id: GridVoltLimit1High
     address: 30
     register_type: holding
@@ -324,11 +374,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Time Low"
+    device_id: grid_settings
     id: GridVoltLimit1LowTime
     address: 31
     register_type: holding
@@ -339,11 +390,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage1 Limit Time High"
+    device_id: grid_settings
     id: GridVoltLimit1HighTime
     address: 32
     register_type: holding
@@ -354,11 +406,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Low"
+    device_id: grid_settings
     id: GridVoltLimit2Low
     address: 33
     register_type: holding
@@ -369,11 +422,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit High"
+    device_id: grid_settings
     id: GridVoltLimit2High
     address: 34
     register_type: holding
@@ -384,11 +438,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Time Low"
+    device_id: grid_settings
     id: GridVoltLimit2LowTime
     address: 35
     register_type: holding
@@ -399,11 +454,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage2 Limit Time High"
+    device_id: grid_settings
     id: GridVoltLimit2HighTime
     address: 36
     register_type: holding
@@ -414,11 +470,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Low"
+    device_id: grid_settings
     id: GridVoltLimit3Low
     address: 37
     register_type: holding
@@ -429,11 +486,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit High"
+    device_id: grid_settings
     id: GridVoltLimit3High
     address: 38
     register_type: holding
@@ -444,11 +502,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Time Low"
+    device_id: grid_settings
     id: GridVoltLimit3LowTime
     address: 39
     register_type: holding
@@ -459,11 +518,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage3 Limit Time High"
+    device_id: grid_settings
     id: GridVoltLimit3HighTime
     address: 40
     register_type: holding
@@ -474,11 +534,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Voltage Moving Avg High"
+    device_id: grid_settings
     id: GridVoltMovAvgHigh
     address: 41
     register_type: holding
@@ -489,11 +550,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Low"
+    device_id: grid_settings
     id: GridFreqLimit1Low
     address: 42
     register_type: holding
@@ -504,11 +566,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit High"
+    device_id: grid_settings
     id: GridFreqLimit1High
     address: 43
     register_type: holding
@@ -519,11 +582,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Time Low"
+    device_id: grid_settings
     id: GridFreqLimit1LowTime
     address: 44
     register_type: holding
@@ -534,11 +598,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency1 Limit Time High"
+    device_id: grid_settings
     id: GridFreqLimit1HighTime
     address: 45
     register_type: holding
@@ -549,11 +614,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Low"
+    device_id: grid_settings
     id: GridFreqLimit2Low
     address: 46
     register_type: holding
@@ -564,11 +630,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit High"
+    device_id: grid_settings
     id: GridFreqLimit2High
     address: 47
     register_type: holding
@@ -579,11 +646,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Time Low"
+    device_id: grid_settings
     id: GridFreqLimit2LowTime
     address: 48
     register_type: holding
@@ -594,11 +662,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency2 Limit Time High"
+    device_id: grid_settings
     id: GridFreqLimit2HighTime
     address: 49
     register_type: holding
@@ -609,11 +678,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Low"
+    device_id: grid_settings
     id: GridFreqLimit3Low
     address: 50
     register_type: holding
@@ -624,11 +694,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
    
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit High"
+    device_id: grid_settings
     id: GridFreqLimit3High
     address: 51
     register_type: holding
@@ -639,11 +710,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Time Low"
+    device_id: grid_settings
     id: GridFreqLimit3LowTime
     address: 52
     register_type: holding
@@ -654,11 +726,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Protection Frequency3 Limit Time High"
+    device_id: grid_settings
     id: GridFreqLimit3HighTime
     address: 53
     register_type: holding
@@ -669,17 +742,19 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.01
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Max Q(V) curve"
+    device_id: grid_settings
     # Q1 of the Q(V) (Volt-VAR) curve: the most reactive power, used when the grid voltage is very low (point V = HR 56). In % of
     # rated power. The curve should only apply when ReactivePowerCMDType (HR 59) is 6, QV Curve (tested on the XR 60 only).
     # On the inverter 2026-12-26: 44 %, but HR 59 is 0 (Unit Power Factor), so the curve should be off.
     # FAAB-2727 accepts 0-80, default 30 (emulated, 2026-12-26). Probably "Voltage-Reactive Power Mode Q1(%)" in the USA report.
     id: MaxQPercentForQV
     address: 54
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     min_value: 0
@@ -690,6 +765,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve undervoltage 2"
+    device_id: grid_settings
     #USA Compliance Report Field Voltage-Reactive Power Mode V2(V)
     id: V2L
     address: 55
@@ -701,11 +777,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve undervoltage 1"
+    device_id: grid_settings
     #USA Compliance Report Field Voltage-Reactive Power Mode V1(V)
     id: V1L
     address: 56
@@ -717,11 +794,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve overvoltage 1"
+    device_id: grid_settings
     #USA Compliance Report Field Voltage-Reactive Power Mode V3(V)
     id: V1H
     address: 57
@@ -733,11 +811,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve overvoltage 2"
+    device_id: grid_settings
     #USA Compliance Report Field Voltage-Reactive Power Mode V4(V)
     id: V2H
     address: 58
@@ -749,13 +828,15 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Active Power Percent Set Value"
+    device_id: grid_settings
     id: ActivePowerPercentCMD
     address: 60
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     min_value: 0
@@ -766,8 +847,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Percent CMD"
+    device_id: grid_settings
     id: ReactivePowerPercentCMD
     address: 61
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     min_value: 0
@@ -778,6 +861,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "PF Set Value"
+    device_id: grid_settings
     id: PFCMD
     address: 62
     register_type: holding
@@ -786,11 +870,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: .001
     lambda: "return x * 0.001;"
-    write_lambda: "return x * 1000.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 1000.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Power Ramp Rate"
+    device_id: grid_settings
     id: PowerSoftStartSlope
     address: 63
     register_type: holding
@@ -800,11 +885,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Lock In Voltage cosphi(P)"
+    device_id: grid_settings
     id: LockInGridVForPFCurve
     address: 92
     register_type: holding
@@ -815,11 +901,12 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Lock Out Voltage cosphi(P)"
+    device_id: grid_settings
     id: LockOutGridVForPFCurve
     address: 93
     register_type: holding
@@ -830,13 +917,15 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 0.1
     lambda: "return x * 0.1;"
-    write_lambda: "return x * 10.0;"     
+    write_lambda: "${regulatoryLockCheck} return x * 10.0;"
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Lock In Power Q(V)"
+    device_id: grid_settings
     id: LockInPowerForQVCurve
     address: 94
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     device_class: power_factor
@@ -848,8 +937,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Lock Out Power Q(V)"
+    device_id: grid_settings
     id: LockOutPowerForQVCurve
     address: 95
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     device_class: power_factor
@@ -861,8 +952,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Q(V) Delay"
+    device_id: grid_settings
     id: DelayTimeForQVCurve
     address: 96
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "s"
     device_class: duration
@@ -874,8 +967,10 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Delay"
+    device_id: grid_settings
     id: DelayTimeForOverFDerate
     address: 97
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "s"
     device_class: duration
@@ -890,6 +985,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Start Point"
+    device_id: grid_settings
     id: OVFDerateStartPoint
     register_type: holding
     address: 115
@@ -899,16 +995,18 @@ number:
     min_value: 50
     max_value: 62
     lambda: "return x * 0.001;"
-    write_lambda: "return x * 1000.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 1000.0;"
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Reactive Power Q(V) curve Q2"  # had the same name as HR 54 until 2026-12-26, which ESPHome rejects
+    device_id: grid_settings
     # Q2 of the same curve as HR 54: reactive power at slightly low voltage (HR 55), usually 0. FAAB-2727 accepts 0-80, default 0
     # (emulated, 2026-12-26). Probably "Voltage-Reactive Power Mode Q2(%)" in the USA report.
     id: Q2PercentForQV
     address: 121
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     min_value: 0
@@ -919,6 +1017,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Derate End Point"
+    device_id: grid_settings
     id: OVFDerateEndPoint
     register_type: holding
     address: 124
@@ -928,7 +1027,7 @@ number:
     min_value: 50
     max_value: 62
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
     internal: ${regulatoryRegistersInternal}    
 
   # HR 134 is in 0.001 Hz on FAAB-2727, not 0.01 Hz (emulated: accepts 0-60000). Fixed 2026-12-26. The end point (HR 135) is still
@@ -936,6 +1035,7 @@ number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Underfrequency Load Reduction Start Point"
+    device_id: grid_settings
     id: UVFDerateStartPoint
     register_type: holding
     address: 134
@@ -945,12 +1045,13 @@ number:
     min_value: 45
     max_value: 62
     lambda: "return x * 0.001;"
-    write_lambda: "return x * 1000.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 1000.0;"
     internal: ${regulatoryRegistersInternal}
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Underfrequency Load Derate End Point"
+    device_id: grid_settings
     id: UVFDerateEndPoint
     register_type: holding
     address: 135
@@ -960,14 +1061,16 @@ number:
     min_value: 45
     max_value: 62
     lambda: "return x * 0.01;"
-    write_lambda: "return x * 100.0;" 
+    write_lambda: "${regulatoryLockCheck} return x * 100.0;"
     internal: ${regulatoryRegistersInternal}  
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "UVF Derate Ratio"
+    device_id: grid_settings
     id: UVFDerateRatio
     address: 136
+    write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
     unit_of_measurement: "%"
     device_class: power_factor
@@ -979,8 +1082,23 @@ number:
 # Moved here from flexboss21.yaml on 2026-12-26. Each shows its bit of the raw register in flexboss21.yaml, and only writes
 # after a fresh read (rmw scripts there). restore_mode must stay DISABLED, so nothing is written at boot.
 switch:
+  # Only a permission inside the dongle; it writes nothing to the inverter, so ALWAYS_OFF is safe here.
+  - platform: template
+    name: "Allow Regulatory Changes"
+    device_id: grid_settings
+    id: AllowRegulatoryChanges
+    icon: mdi:lock-open-alert
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - script.execute: RegulatoryLockTimer
+    turn_off_action:
+      - script.stop: RegulatoryLockTimer
+
   - platform: template
     name: "Overfrequency Load Reduction Enable"
+    device_id: grid_settings
     id: FuncEn_OVFLoadDerateEn
     restore_mode: DISABLED
     lambda: |-
@@ -988,18 +1106,31 @@ switch:
       return (((int) id(FuncEn_RawValue).state) & 0x0002) != 0;
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0x0002
-          clear_bits: 0
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0x0002
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
     turn_off_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0
-          clear_bits: 0x0002
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0
+                clear_bits: 0x0002
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 
   - platform: template
     name: "Low Voltage Ride-through Enable"
+    device_id: grid_settings
     id: FuncEn_LVRTEn
     restore_mode: DISABLED
     lambda: |-
@@ -1007,18 +1138,31 @@ switch:
       return (((int) id(FuncEn_RawValue).state) & 0x0008) != 0;
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0x0008
-          clear_bits: 0
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0x0008
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
     turn_off_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0
-          clear_bits: 0x0008
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0
+                clear_bits: 0x0008
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 
   - platform: template
     name: "Anti Islanding Enable"
+    device_id: grid_settings
     id: FuncEn_AntiIslandEn
     restore_mode: DISABLED
     lambda: |-
@@ -1026,19 +1170,32 @@ switch:
       return (((int) id(FuncEn_RawValue).state) & 0x0010) != 0;
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0x0010
-          clear_bits: 0
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0x0010
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
     turn_off_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0
-          clear_bits: 0x0010
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0
+                clear_bits: 0x0010
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 
   #This is a regulatory control
   - platform: template
     name: "Volt Watt Enabled"
+    device_id: grid_settings
     id: uFuncEn2_VoltWattEv
     restore_mode: DISABLED
     lambda: |-
@@ -1046,15 +1203,27 @@ switch:
       return (((int) id(uFuncEn2_RawValue).state) & 0x0010) != 0;
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0x0010
-          clear_bits: 0
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0x0010
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
     turn_off_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0
-          clear_bits: 0x0010
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0
+                clear_bits: 0x0010
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 
   # HR 179 bit 6: turns on the inverter's active power limit, HR 60 ("Active Power Percent Set Value" above).
   # Turning this off REMOVES the limit (100 %); it doesn't turn off the power. CAREFUL: turning it on applies HR 60 at once,
@@ -1064,6 +1233,7 @@ switch:
   # It has nothing to do with HR 143, although the Modbus PDF gives both registers the same name.
   - platform: template
     name: "Act Power CMD Enable"
+    device_id: grid_settings
     id: uFuncEn2_ActPowerCMDEn
     restore_mode: DISABLED
     lambda: |-
@@ -1071,12 +1241,24 @@ switch:
       return (((int) id(uFuncEn2_RawValue).state) & 0x0040) != 0;
     internal: ${regulatoryRegistersInternal}
     turn_on_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0x0040
-          clear_bits: 0
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0x0040
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
     turn_off_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0
-          clear_bits: 0x0040
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0
+                clear_bits: 0x0040
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}

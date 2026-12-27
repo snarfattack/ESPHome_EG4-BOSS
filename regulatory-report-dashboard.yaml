@@ -1,7 +1,8 @@
 # Home Assistant dashboard view: a read-only grid settings report, laid out like EG4's USA Compliance Report.
 #
 # Install: open a dashboard, pencil > + (add view) > three dots in that window > Edit in YAML. Replace everything there with this
-#   file and save. Change "device" below if your Anti Islanding switch isn't switch.flexboss21_1_anti_islanding_enable. To save a PDF, print the page from a browser.
+#   file and save. Change "device" below if your switches aren't switch.flexboss21_1_anti_islanding_enable
+#   and switch.flexboss21_1_micro_grid_enable. To save a PDF, print the page from a browser.
 #   It's one view, so it doesn't fit the dashboard's Raw configuration editor as is (that one needs "views:" around it).
 # Needs FB21RegulatoryRegisters.yaml in the dongle's config with regulatoryRegistersInternal: "false". Hidden entities show as "not found".
 #
@@ -19,9 +20,11 @@ cards:
       {%- set n = 'number.' ~ device ~ '_' -%}
       {%- set s = 'sensor.' ~ device ~ '_' -%}
       {%- set w = 'switch.' ~ device ~ '_' -%}
-      {#- The page finds the device by its Anti Islanding switch, then each entity by the end of its id, so other prefixes work too -#}
-      {%- set dev = device_id(w ~ 'anti_islanding_enable') -%}
-      {%- set ids = device_entities(dev) if dev else [] -%}
+      {#- The page finds the inverter by its Micro Grid switch and the grid settings device by its Anti Islanding switch, then each
+          entity by the end of its id, so other prefixes work too -#}
+      {%- set dev = device_id(w ~ 'micro_grid_enable') -%}
+      {%- set grid = device_id(w ~ 'anti_islanding_enable') -%}
+      {%- set ids = (device_entities(dev) if dev else []) + (device_entities(grid) if grid and grid != dev else []) -%}
       {%- macro get(id) -%}
         {%- set end = '^' ~ id.split('.')[0] ~ '[.](.*_)?' ~ id.split('.')[1][device | length + 1:] ~ '(_[0-9]+)?$' -%}
         {%- set found = id if id in ids else ids | select('search', end) | first | default('') -%}
