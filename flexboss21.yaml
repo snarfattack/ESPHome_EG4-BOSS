@@ -232,23 +232,26 @@ script:
                 level: WARN
                 format: "rmw_FuncEn4_RawValue: no fresh reading from the inverter, write skipped"
 
-button:
-  # ---- Moved from the device config (flexboss21-1.yaml) ----
-  - platform: template
-    name: "AFCI Alarm Clear"
-    icon: "mdi:alarm"
-    on_press:
-      # Register 179 bit 2 (AFCIAlarmClr, 1 = clear). Pulse it: set, give the inverter time
-      # to act, then clear it so later writes to register 179 don't keep re-sending "clear".
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0x0004
-          clear_bits: 0
-      - delay: 10s
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0
-          clear_bits: 0x0004
+# "AFCI Alarm Clear" (HR 179 bit 2), commented out 2026-12-26: it does nothing useful on FAAB-2727 (firmware trace). The bit
+# only sets a request that's handled when the arc-fault board replies, and that board is never polled unless HR 170 is set
+# (don't write it). Nothing reads the alarm flag it would clear, and no register shows it.
+# button:
+#   # ---- Moved from the device config (flexboss21-1.yaml) ----
+#   - platform: template
+#     name: "AFCI Alarm Clear"
+#     icon: "mdi:alarm"
+#     on_press:
+#       # Register 179 bit 2 (AFCIAlarmClr, 1 = clear). Pulse it: set, give the inverter time
+#       # to act, then clear it so later writes to register 179 don't keep re-sending "clear".
+#       - script.execute:
+#           id: rmw_uFuncEn2_RawValue
+#           set_bits: 0x0004
+#           clear_bits: 0
+#       - delay: 10s
+#       - script.execute:
+#           id: rmw_uFuncEn2_RawValue
+#           set_bits: 0
+#           clear_bits: 0x0004
 
 binary_sensor:
   - platform: template
@@ -1531,71 +1534,83 @@ sensor:
   #              32 full charge request. See "BMS Charge Allowed" and the others next to it (binary_sensor).
   # Seen on the inverter: 192 with 3 normally. On 2026-12-26, 5:52-5:59 AM, near the end of a full charge, they switched
   # together between 192 with 3 and 64 with 2 (charging not allowed). An earlier note that these always read 0 was wrong.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 0"
-    id: BatStatus0_BMS
-    register_type: read
-    address: 85
-    accuracy_decimals: 0
-    value_type: U_WORD
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 1"
-    id: BatStatus1_BMS
-    register_type: read
-    address: 86
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 2"
-    id: BatStatus2_BMS
-    register_type: read
-    address: 87
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 3"
-    id: BatStatus3_BMS
-    register_type: read
-    address: 88
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 4"
-    id: BatStatus4_BMS
-    register_type: read
-    address: 89
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information 5"
-    id: BatStatus5_BMS
-    register_type: read
-    address: 90
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
+  # BMS Status Information 0-4 (IR 85-89), commented out 2026-12-26: always 0 with our batteries (lithium brand 1, EG4 Advanced).
+  # Only two "Battery Lithium Brand Comms" settings fill them (FAAB-2727 firmware runs, lxp-firmware docs/69):
+  #   brand 20, probably Revov     0, 1, 3 and 4
+  #   brand 21, probably BeebeeJ   0 to 4
+  # Brands 0, 1, 2, 5, 6, 8, 14, 18, 19 and 22 leave them at 0. Brand 11 wasn't in those results. The two names come from the
+  # 12000XP's screen firmware, so they're unconfirmed here. With brand 20 or 21, uncomment these. What the values mean isn't known.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 0"
+  #   id: BatStatus0_BMS
+  #   register_type: read
+  #   address: 85
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 1"
+  #   id: BatStatus1_BMS
+  #   register_type: read
+  #   address: 86
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 2"
+  #   id: BatStatus2_BMS
+  #   register_type: read
+  #   address: 87
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 3"
+  #   id: BatStatus3_BMS
+  #   register_type: read
+  #   address: 88
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 4"
+  #   id: BatStatus4_BMS
+  #   register_type: read
+  #   address: 89
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+
+  # BMS Status Information 5 (IR 90), commented out 2026-12-26: every known bit is in "BMS Charge Allowed", "BMS Discharge
+  # Allowed", "BMS Force Charge Request" and "BMS Full Charge Request", which read IR 95. Brand 21 puts something else here.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information 5"
+  #   id: BatStatus5_BMS
+  #   register_type: read
+  #   address: 90
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+
+  # BMS Status Information 6-9 (IR 91-94) are internal: "BMS Alarm Status" (text_sensor) shows them in words. IR 99 and 100
+  # ("BMS Fault Code", "BMS Warning Code") hold the same bits on related models. Not confirmed on FAAB-2727.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
     name: "BMS Status Information 6"
     id: BatStatus6_BMS
+    internal: true
     register_type: read
     address: 91
     accuracy_decimals: 0
@@ -1606,6 +1621,7 @@ sensor:
     reuse_previous_range: true
     name: "BMS Status Information 7"
     id: BatStatus7_BMS
+    internal: true
     register_type: read
     address: 92
     accuracy_decimals: 0
@@ -1616,6 +1632,7 @@ sensor:
     reuse_previous_range: true
     name: "BMS Status Information 8"
     id: BatStatus8_BMS
+    internal: true
     register_type: read
     address: 93
     accuracy_decimals: 0
@@ -1626,21 +1643,24 @@ sensor:
     reuse_previous_range: true
     name: "BMS Status Information 9"
     id: BatStatus9_BMS
+    internal: true
     register_type: read
     address: 94
     accuracy_decimals: 0
     value_type: U_WORD
 
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "BMS Status Information Summary"
-    id: BatStatus_INV
-    register_type: read
-    address: 95
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
+  # BMS Status Information Summary (IR 95), commented out 2026-12-26: the same four binary sensors show its bits.
+  # 3 = charge and discharge allowed, 2 = discharge only.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "BMS Status Information Summary"
+  #   id: BatStatus_INV
+  #   register_type: read
+  #   address: 95
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2341,7 +2361,7 @@ sensor:
   # that only IR 152 is an arc level; the others were renamed 2026-12-26.
   # FlexBOSS (FAAB-2727) values from HA history, 2026-12-22 to 2026-12-23:
   #   IR   FlexBOSS           meaning
-  #   146  0                  a DSP word; generator relay change count on the XR 60
+  #   146  0                  a DSP word, not updated with a GridBOSS, so commented out below
   #   147  0                  always 0 (unused), so commented out below
   #   148  0x0303 -> 0x0503   low byte: why the relay is open; high byte: why the grid isn't accepted
   #   149  0                  battery firmware update result
@@ -2350,23 +2370,25 @@ sensor:
   #   152  0                  highest arc level on channel 4 (an event counter on the XR 60)
   # IR 148 went from 771 (0x0303) to 1283 (0x0503) at 10:19:42 on 2026-12-23, around the start of the
   # grid-off test, and was still 0x0503 after the grid came back. So the high byte looks like the last
-  # grid-reject reason (3 -> 5). A second test on 2026-12-26 fits that (5 -> 3). The codes aren't decoded.
-  # A 0 doesn't prove 146, 149, 150 and 152 are unused: they may only change on rare events. They stay
-  # in, disabled by default.
+  # grid-reject reason (3 -> 5). A second test on 2026-12-26 fits that (5 -> 3). Decoded since, see IR 148 below.
+  # A 0 doesn't prove 149 and 150 are unused: they may only change on rare events. They stay in,
+  # disabled by default.
 
-  # IR 146: "AFCI Arc CH2" until 2026-12-26. A word from the DSP, not an arc level. The XR 60 has this count here.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "Generator Relay Changes (Unconfirmed)"
-    disabled_by_default: true  # read 0 so far
-    id: GenRelayChanges
-    entity_category: diagnostic
-    register_type: read
-    address: 146
-    accuracy_decimals: 0
-    value_type: U_WORD
-    
+  # IR 146, commented out 2026-12-26: a word from the DSP, always 0 here, and with a GridBOSS the DSP doesn't update it
+  # (firmware trace). Called "AFCI Arc CH2" at first, which it isn't. "Generator Relay Changes" came from the XR 60 and is
+  # probably wrong too.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "Generator Relay Changes (Unconfirmed)"
+  #   disabled_by_default: true  # read 0 so far
+  #   id: GenRelayChanges
+  #   entity_category: diagnostic
+  #   register_type: read
+  #   address: 146
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+
   # Always 0 on the FlexBOSS (FAAB-2727). See the IR 146-152 note above.
   # - platform: modbus_controller
   #   modbus_controller_id: inv_read
@@ -2379,11 +2401,11 @@ sensor:
   #   accuracy_decimals: 0
   #   value_type: U_WORD
     
-  # IR 148: was "AFCI Arc CH4" (whole register). Split into two raw codes, meanings per the XR 60 and not
-  # proven on the FlexBOSS; see the IR 146-152 note above. Enabled, so HA history records grid events.
+  # IR 148: was "AFCI Arc CH4" (whole register). Two codes from the DSP, each the last reason and never cleared, so they
+  # don't mean something is wrong now. "Last Grid Reject Reason" and "Last Relay Open Reason" (text_sensor) show them in
+  # words. These raw codes stay enabled, so HA history records grid events.
   # Seen so far: grid 3 -> 5 around the start of the 2026-12-23 grid-off test, and 5 -> 3 at the start of the 2026-12-26
-  # one (10:50:55 AM). It kept the new code after the grid came back, so it looks like the reason for the last grid loss.
-  # The relay code was 3 throughout both.
+  # one (10:50:55 AM). It kept the new code after the grid came back. The relay code was 3 throughout both.
   - platform: modbus_controller
     modbus_controller_id: inv_read
     reuse_previous_range: true
@@ -2453,22 +2475,25 @@ sensor:
     value_type: U_WORD
     state_class: total_increasing
 
-  # IR 152: the only one of these that really is an arc level. The inverter sends its two bytes swapped (0x0144 reads as
-  # 0x4401 in emulation), so they're swapped back here.
-  - platform: modbus_controller
-    modbus_controller_id: inv_read
-    reuse_previous_range: true
-    name: "AFCI Arc Max CH4"
-    disabled_by_default: true  # read 0 so far
-    id: AFCI_MaxArcCH4
-    entity_category: diagnostic
-    register_type: read
-    address: 152
-    accuracy_decimals: 0
-    value_type: U_WORD
-    lambda: |-
-      const uint16_t raw = (uint16_t) x;
-      return (float) (uint16_t) ((raw >> 8) | (raw << 8));
+  # IR 152 "AFCI Arc Max CH4", commented out 2026-12-26: always 0 here. It's the maximum arc level of channel 4 on the
+  # arc-fault board, but FAAB-2727 only talks to that board when HR 170 is set, and the only code found that sets it is a
+  # special Modbus write with a check value, probably a factory or service tool (firmware trace). Don't write HR 170 to try it.
+  # Not known: whether our inverter has the board, or what channel 4 would watch (there are three PV inputs).
+  # The inverter sends the two bytes swapped (0x0144 reads as 0x4401 in emulation), so the lambda swaps them back.
+  # - platform: modbus_controller
+  #   modbus_controller_id: inv_read
+  #   reuse_previous_range: true
+  #   name: "AFCI Arc Max CH4"
+  #   disabled_by_default: true  # read 0 so far
+  #   id: AFCI_MaxArcCH4
+  #   entity_category: diagnostic
+  #   register_type: read
+  #   address: 152
+  #   accuracy_decimals: 0
+  #   value_type: U_WORD
+  #   lambda: |-
+  #     const uint16_t raw = (uint16_t) x;
+  #     return (float) (uint16_t) ((raw >> 8) | (raw << 8));
 
   - platform: modbus_controller
     modbus_controller_id: inv_read
@@ -3040,6 +3065,106 @@ sensor:
               
     
 text_sensor:
+  # The last grid reject and relay open reasons (IR 148) in words. The meanings come from reading the FAAB-2727 package's DSP
+  # code (2026-12-26). On the inverter only grid codes 3 and 5 were seen, both at a sudden grid loss, which fits, and relay
+  # code 3. Neither is ever cleared. With a GridBOSS, the relay code stays at its start-up value (normally 3), and grid codes
+  # 1-10 stop updating while the GridBOSS is in control.
+  - platform: template
+    name: "Last Grid Reject Reason"
+    id: LastGridRejectReason
+    entity_category: diagnostic
+    icon: "mdi:transmission-tower-off"
+    update_interval: 10s
+    lambda: |-
+      if (!id(GridRejectReason).has_state() || std::isnan(id(GridRejectReason).state)) return {};
+      const int c = (int) id(GridRejectReason).state;
+      switch (c) {
+        case 0:  return std::string("None since start-up");
+        case 1:  return std::string("Grid trip (V/Hz limits or no grid)");
+        case 3:  return std::string("Sudden grid loss (voltage check)");
+        case 5:  return std::string("Sudden grid loss (seamless switch)");
+        case 6:  return std::string("Generator not ready");
+        case 8:  return std::string("Switching grid/generator");
+        case 9:  return std::string("Reconnect countdown");
+        case 10: return std::string("Source just changed");
+        case 11: return std::string("Running off-grid by choice");
+        case 12: return std::string("Generator held off");
+        default: return "Unknown (" + std::to_string(c) + ")";
+      }
+
+  - platform: template
+    name: "Last Relay Open Reason"
+    id: LastRelayOpenReason
+    entity_category: diagnostic
+    icon: "mdi:electric-switch"
+    update_interval: 10s
+    lambda: |-
+      if (!id(RelayOpenReason).has_state() || std::isnan(id(RelayOpenReason).state)) return {};
+      const int c = (int) id(RelayOpenReason).state;
+      switch (c) {
+        case 0: return std::string("None since start-up");
+        case 1: return std::string("Operating mode");
+        case 2: return std::string("Grid refused");
+        case 3: return std::string("Start-up settling");
+        case 4: return std::string("Hold flag (unit or parallel)");
+        case 5: return std::string("Switched to other source");
+        case 6: return std::string("Both sources opened");
+        default: return "Unknown (" + std::to_string(c) + ")";
+      }
+
+  # The battery's protection and alarm bits (IR 91-94, bytes 0-3 of CAN 0x359) in words. An alarm is a warning; protection
+  # means the battery acted on it. That IR 91-94 carry these bytes comes from FAAB-2727 firmware runs (lxp-firmware
+  # docs/69). The bit names are the common Pylontech-style ones, not from EG4. NOT VERIFIED: only 0 has been seen here.
+  # The code at the end is the four raw bytes in hex, IR 91 first. Only lithium brands 0, 1, 2, 5, 6, 18 and 19 are known
+  # to fill these registers this way, so other brands show "Not available for this battery brand" instead of "None".
+  - platform: template
+    name: "BMS Alarm Status"
+    id: BmsAlarmStatus
+    entity_category: diagnostic
+    icon: "mdi:battery-alert"
+    update_interval: 10s
+    lambda: |-
+      const float raw[4] = {id(BatStatus6_BMS).state, id(BatStatus7_BMS).state,
+                            id(BatStatus8_BMS).state, id(BatStatus9_BMS).state};
+      for (float r : raw) if (std::isnan(r)) return {};
+      if (!id(register0_raw).has_state()) return {};
+      const int brand = (((int) id(register0_raw).state) >> 10) & 0x1F;
+      if (!(brand <= 2 || brand == 5 || brand == 6 || brand == 18 || brand == 19))
+        return std::string("Not available for this battery brand");
+
+      // One level: first byte in the low 8 bits, second byte in the high 8 bits.
+      auto names = [](uint16_t v) {
+        static const struct { uint16_t bit; const char *name; } FLAGS[] = {
+          {0x0002, "Cell voltage high"},
+          {0x0004, "Cell voltage low"},
+          {0x0008, "Temperature high"},
+          {0x0010, "Temperature low"},
+          {0x0080, "Discharge current high"},
+          {0x0100, "Charge current high"},
+          {0x0800, "BMS internal fault"},
+        };
+        std::string s;
+        for (const auto &f : FLAGS) {
+          if (!(v & f.bit)) continue;
+          if (!s.empty()) s += ", ";
+          s += f.name;
+          v &= ~f.bit;
+        }
+        if (v != 0) s += s.empty() ? "Unknown" : ", Unknown";
+        return s;
+      };
+      const uint16_t protection = (uint16_t) raw[0] | ((uint16_t) raw[1] << 8);
+      const uint16_t alarm = (uint16_t) raw[2] | ((uint16_t) raw[3] << 8);
+      if (protection == 0 && alarm == 0) return std::string("None");
+
+      std::string out;
+      if (protection != 0) out = "Protection: " + names(protection);
+      if (alarm != 0) out += (out.empty() ? "Alarm: " : "; Alarm: ") + names(alarm);
+      if (out.size() > 235) out.resize(235);  // Home Assistant allows 255 characters
+      char code[16];
+      snprintf(code, sizeof(code), " (%02X%02X%02X%02X)", (int) raw[0], (int) raw[1], (int) raw[2], (int) raw[3]);
+      return out + code;
+
   # Raw working-mode code (register 0) as plain text, e.g. "12", for cards that match the numeric
   # LuxPower status as a string (sunsynk-power-flow-card status dot with inverter model: lux).
   # A numeric sensor would reach HA as "12.0" and not match. "Working Mode" below is the readable version.
@@ -5399,9 +5524,9 @@ number:
       - switch.template.publish:
           id: uFuncEn2_ubACcoupling
           state: !lambda 'return (bool)((int)x & (1 << 11));'   
-      - switch.template.publish:
-          id: uFuncEn2_ubPVArcEn
-          state: !lambda 'return (bool)((int)x & (1 << 12));'   
+      # - switch.template.publish:
+      #     id: uFuncEn2_ubPVArcEn
+      #     state: !lambda 'return (bool)((int)x & (1 << 12));'
       - lambda: |-
           int val = ((int)x >> 13) & 0x01;
           auto option = id(uFuncEn2_ubSmartLoadEn).at(val);
@@ -6003,20 +6128,22 @@ switch:
           set_bits: 0
           clear_bits: 0x0800
 
-  - platform: template
-    name: "PV Arc"
-    id: uFuncEn2_ubPVArcEn
-    restore_mode: DISABLED
-    turn_on_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0x1000
-          clear_bits: 0
-    turn_off_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0
-          clear_bits: 0x1000
+  # "PV Arc" (HR 179 bit 12), commented out 2026-12-26: nothing in the FAAB-2727 ARM or DSP code acts on this bit (firmware
+  # trace). Its publish in the HR 179 on_value is commented out too.
+  # - platform: template
+  #   name: "PV Arc"
+  #   id: uFuncEn2_ubPVArcEn
+  #   restore_mode: DISABLED
+  #   turn_on_action:
+  #     - script.execute:
+  #         id: rmw_uFuncEn2_RawValue
+  #         set_bits: 0x1000
+  #         clear_bits: 0
+  #   turn_off_action:
+  #     - script.execute:
+  #         id: rmw_uFuncEn2_RawValue
+  #         set_bits: 0
+  #         clear_bits: 0x1000
 
   - platform: template
     name: "RSD"
