@@ -1,0 +1,168 @@
+# Home Assistant dashboard view: a read-only grid settings report, laid out like EG4's USA Compliance Report.
+#
+# Install: open a dashboard, pencil > + (add view) > three dots in that window > Edit in YAML. Replace everything there with this
+#   file and save. Change "device" below if your Anti Islanding switch isn't switch.flexboss21_1_anti_islanding_enable. To save a PDF, print the page from a browser.
+#   It's one view, so it doesn't fit the dashboard's Raw configuration editor as is (that one needs "views:" around it).
+# Needs FB21RegulatoryRegisters.yaml in the dongle's config with regulatoryRegistersInternal: "false". Hidden entities show as "not found".
+#
+# The "Filed" column is a target to compare with, NOT a recommendation. Replace it with what your power company approved.
+# These are the values of one FlexBOSS21 on UL1741 & IEEE1547, 240 V. None, or text in quotes = shown without a check.
+# This is not EG4's report: a power company may only accept theirs.
+title: Grid Settings Report
+path: grid-settings-report
+icon: mdi:file-certificate-outline
+type: panel
+cards:
+  - type: markdown
+    content: |
+      {%- set device = 'flexboss21_1' -%}
+      {%- set n = 'number.' ~ device ~ '_' -%}
+      {%- set s = 'sensor.' ~ device ~ '_' -%}
+      {%- set w = 'switch.' ~ device ~ '_' -%}
+      {#- The page finds the device by its Anti Islanding switch, then each entity by the end of its id, so other prefixes work too -#}
+      {%- set dev = device_id(w ~ 'anti_islanding_enable') -%}
+      {%- set ids = device_entities(dev) if dev else [] -%}
+      {%- macro get(id) -%}
+        {%- set end = '^' ~ id.split('.')[0] ~ '[.](.*_)?' ~ id.split('.')[1][device | length + 1:] ~ '(_[0-9]+)?$' -%}
+        {%- set found = id if id in ids else ids | select('search', end) | first | default('') -%}
+        {{- states(found) if found else 'not found' -}}
+      {%- endmacro -%}
+      {%- set mode = get('select.' ~ device ~ '_reactivepowercmdtype') -%}
+      {%- set mode_ok = mode not in ['unknown', 'unavailable', 'not found', ''] -%}
+      {%- set of_start = get(n ~ 'overfrequency_load_reduction_start_point') | float(none) -%}
+      {%- set of_end = get(n ~ 'overfrequency_load_derate_end_point') | float(none) -%}
+      {%- set uf_start = get(n ~ 'underfrequency_load_reduction_start_point') | float(none) -%}
+      {%- set uf_end = get(n ~ 'underfrequency_load_derate_end_point') | float(none) -%}
+      {%- set p = n ~ 'grid_protection_' -%}
+      {%- set c = n ~ 'grid_connection_allowed_' -%}
+      {%- set q = n ~ 'reactive_power_' -%}
+      {#- Each row: label, entity id or a value from above, filed value, unit -#}
+      {%- set report = [
+        ['Connection and reconnection', [
+          ['Ramp rate', n ~ 'power_ramp_rate', 100, '%'],
+          ['Applicable voltage low', c ~ 'voltage_limit_low', 220, 'V'],
+          ['Applicable voltage high', c ~ 'voltage_limit_high', 252, 'V'],
+          ['Applicable frequency low', c ~ 'frequency_limit_low', 59, 'Hz'],
+          ['Applicable frequency high', c ~ 'frequency_limit_high', 61, 'Hz'],
+          ['Connection delay time', n ~ 'connect_time', 300, 's'],
+          ['Reconnection delay time', n ~ 'reconnect_time', 300, 's'],
+        ]],
+        ['Interface protection: voltage', [
+          ['Grid Volt Limit1 Low', p ~ 'voltage1_limit_low', 211.2, 'V'],
+          ['Grid Volt Limit1 Low Time', p ~ 'voltage1_limit_time_low', 21, 's'],
+          ['Grid Volt Limit1 High', p ~ 'voltage1_limit_high', 264, 'V'],
+          ['Grid Volt Limit1 High Time', p ~ 'voltage1_limit_time_high', 13, 's'],
+          ['Grid Volt Limit2 Low', p ~ 'voltage2_limit_low', 120, 'V'],
+          ['Grid Volt Limit2 Low Time', p ~ 'voltage2_limit_time_low', 2, 's'],
+          ['Grid Volt Limit2 High', p ~ 'voltage2_limit_high', 288, 'V'],
+          ['Grid Volt Limit2 High Time', p ~ 'voltage2_limit_time_high', 0.16, 's'],
+          ['Grid Volt Limit3 Low', p ~ 'voltage3_limit_low', 120, 'V'],
+          ['Grid Volt Limit3 Low Time', p ~ 'voltage3_limit_time_low', 2, 's'],
+          ['Grid Volt Limit3 High', p ~ 'voltage3_limit_high', 288, 'V'],
+          ['Grid Volt Limit3 High Time', p ~ 'voltage3_limit_time_high', 0.16, 's'],
+          ['Voltage Moving Average High', p ~ 'voltage_moving_avg_high', none, 'V'],
+        ]],
+        ['Interface protection: frequency', [
+          ['Grid Freq Limit1 Low', p ~ 'frequency1_limit_low', 58.5, 'Hz'],
+          ['Grid Freq Limit1 Low Time', p ~ 'frequency1_limit_time_low', 300, 's'],
+          ['Grid Freq Limit1 High', p ~ 'frequency1_limit_high', 61.2, 'Hz'],
+          ['Grid Freq Limit1 High Time', p ~ 'frequency1_limit_time_high', 300, 's'],
+          ['Grid Freq Limit2 Low', p ~ 'frequency2_limit_low', 56.5, 'Hz'],
+          ['Grid Freq Limit2 Low Time', p ~ 'frequency2_limit_time_low', 0.16, 's'],
+          ['Grid Freq Limit2 High', p ~ 'frequency2_limit_high', 62, 'Hz'],
+          ['Grid Freq Limit2 High Time', p ~ 'frequency2_limit_time_high', 0.16, 's'],
+          ['Grid Freq Limit3 Low', p ~ 'frequency3_limit_low', 56.5, 'Hz'],
+          ['Grid Freq Limit3 Low Time', p ~ 'frequency3_limit_time_low', 0.16, 's'],
+          ['Grid Freq Limit3 High', p ~ 'frequency3_limit_high', 62, 'Hz'],
+          ['Grid Freq Limit3 High Time', p ~ 'frequency3_limit_time_high', 0.16, 's'],
+        ]],
+        ['Reactive power capability', [
+          ['Reactive power mode', mode, none, ''],
+          ['Constant Power Factor Mode', (mode == 'Fixed PF') if mode_ok else none, false, ''],
+          ['Constant Reactive Power Mode', ('Reactive Power Percentage' in mode) if mode_ok else none, false, ''],
+          ['Reactive Power Percent CMD', q ~ 'percent_cmd', 100, '%'],
+          ['Voltage-Reactive Power Mode', (mode in ['QV Curve', 'QV Dynamic']) if mode_ok else none, false, ''],
+          ['Autonomous Vref Adjustment', (mode == 'QV Dynamic') if mode_ok else none, false, ''],
+          ['Vref', s ~ 'q_v_reference_voltage', 240, 'V'],
+          ['Vref adjustment time constant', s ~ 'q_v_reference_adjustment_time', 300, 's'],
+          ['V1', q ~ 'q_v_curve_undervoltage_1', 220.8, 'V'],
+          ['V2', q ~ 'q_v_curve_undervoltage_2', 235.2, 'V'],
+          ['V3', q ~ 'q_v_curve_overvoltage_1', 244.8, 'V'],
+          ['V4', q ~ 'q_v_curve_overvoltage_2', 259.2, 'V'],
+          ['Q1', q ~ 'max_q_v_curve', 44, '%'],
+          ['Q2', q ~ 'q_v_curve_q2', 0, '%'],
+          ['Q3', s ~ 'reactive_power_q_v_curve_q3', 0, '%'],
+          ['Q4', s ~ 'reactive_power_q_v_curve_q4', 44, '%'],
+          ['Open loop response time (Q(V) Delay) *', n ~ 'q_v_delay', '5 s', ''],
+          ['P-Q Mode', (mode.startswith('Default PF Curve')) if mode_ok else none, false, ''],
+          ['P-Q P1', s ~ 'p_q_curve_p1', 0, '%'],
+          ['P-Q P2', s ~ 'p_q_curve_p2', 50, '%'],
+          ['P-Q P3', s ~ 'p_q_curve_p3', 100, '%'],
+        ]],
+        ['Active power control', [
+          ['Volt-Watt Mode', w ~ 'volt_watt_enabled', false, ''],
+          ['Volt-Watt V1', s ~ 'volt_watt_v1', 254.4, 'V'],
+          ['Volt-Watt V2', s ~ 'volt_watt_v2', 264, 'V'],
+          ['Volt-Watt P2', s ~ 'volt_watt_p2', 20, '%'],
+          ['Volt-Watt response time (raw) *', s ~ 'volt_watt_response_time_raw', '10 s', ''],
+          ['Frequency-Active response time (raw) *', n ~ 'overfrequency_load_reduction_delay', '0 ms', ''],
+          ['Over frequency droop dbOF *', (of_start - 60) | round(3) if of_start is not none else none, '0 Hz', 'Hz'],
+          ['Over frequency droop kOF', ((of_end - of_start) / 60 * 100) | round(1) if of_start is not none and of_end is not none else none, 5, '%'],
+          ['Under frequency droop dbUF *', (60 - uf_start) | round(3) if uf_start is not none else none, '0 Hz', 'Hz'],
+          ['Under frequency droop kUF', ((uf_start - uf_end) / 60 * 100) | round(1) if uf_start is not none and uf_end is not none else none, 5, '%'],
+          ['Limit Active Power', w ~ 'act_power_cmd_enable', true, ''],
+          ['Active Power Percent', n ~ 'active_power_percent_set_value', 100, '%'],
+        ]],
+        ["Not in EG4's report", [
+          ['Anti Islanding', w ~ 'anti_islanding_enable', none, ''],
+          ['Low Voltage Ride-through', w ~ 'low_voltage_ride_through_enable', none, ''],
+          ['Overfrequency Load Reduction', w ~ 'overfrequency_load_reduction_enable', none, ''],
+          ['DRMS', w ~ 'drms_enable', none, ''],
+          ['Micro Grid (may open the frequency limits)', w ~ 'micro_grid_enable', none, ''],
+        ]],
+      ] -%}
+      {%- set t = namespace(ok=0, bad=0, missing=0, bad_rows=[], out='') -%}
+      {%- for title, rows in report -%}
+        {%- set t.out = t.out ~ '\n## ' ~ title ~ '\n\n| Setting | Now | Filed | |\n|:--|--:|--:|:-:|\n' -%}
+        {%- for label, source, filed, unit in rows -%}
+          {%- set raw = get(source) if source is string and source.split('.')[0] in ['number', 'sensor', 'switch'] else source -%}
+          {%- set raw = {'on': true, 'off': false}.get(raw, raw) if raw is string else raw -%}
+          {%- set read = raw is not none and raw not in ['unknown', 'unavailable', 'not found', ''] -%}
+          {%- set value = raw | float(none) if read and raw is not boolean else none -%}
+          {%- if not read -%}{%- set shown = 'not found' if raw == 'not found' else 'not read' -%}
+          {%- elif raw is boolean -%}{%- set shown = 'Enabled' if raw else 'Disabled' -%}
+          {%- elif value is not none -%}{%- set shown = ('%.3f' % value).rstrip('0').rstrip('.') ~ ' ' ~ unit -%}
+          {%- else -%}{%- set shown = raw -%}{%- endif -%}
+          {%- if filed is none -%}{%- set want = '' -%}
+          {%- elif filed is string -%}{%- set want = filed -%}
+          {%- elif filed is boolean -%}{%- set want = 'Enabled' if filed else 'Disabled' -%}
+          {%- else -%}{%- set want = filed ~ ' ' ~ unit -%}{%- endif -%}
+          {%- set mark = '' -%}
+          {%- if not read -%}{%- set t.missing = t.missing + 1 -%}{%- set mark = '❔' -%}
+          {%- elif filed is not none and filed is not string -%}
+            {%- set same = raw == filed if filed is boolean else (value is not none and (value - filed) | abs < 0.006) -%}
+            {%- if same -%}{%- set t.ok = t.ok + 1 -%}{%- set mark = '✅' -%}
+            {%- else -%}{%- set t.bad = t.bad + 1 -%}{%- set mark = '❌' -%}
+              {%- set t.bad_rows = t.bad_rows + [label ~ ': ' ~ shown ~ ', filed ' ~ want] -%}{%- endif -%}
+          {%- endif -%}
+          {%- set t.out = t.out ~ '| ' ~ label ~ ' | ' ~ shown ~ ' | ' ~ want ~ ' | ' ~ mark ~ ' |\n' -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      # Grid Settings Report
+
+      Read through Home Assistant, {{ now().strftime('%Y-%m-%d %H:%M') }}
+
+      {% if t.bad > 0 %}**❌ {{ t.bad }} differ from the filed values**
+      {% for r in t.bad_rows %}
+      - {{ r }}
+      {%- endfor %}
+      {% elif t.missing > 0 %}**❔ No differences found, but the report isn't complete**
+      {% else %}**✅ All checked values match**
+      {% endif %}
+
+      {{ t.ok }} match, {{ t.bad }} differ, {{ t.missing }} not read.
+      {{ t.out }}
+
+      \* Not checked: the unit or the match with EG4's field isn't certain, or EG4's site shows it wrong.
+
+      Filed, but not read here: Permit service Enable, P-Q curve AC Charge Power 12 kW, Q1 44 %, Q2 0 %, Q3 0 %.

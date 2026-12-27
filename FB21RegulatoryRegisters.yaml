@@ -52,6 +52,160 @@ select:
       "50Hz": 50
       "60Hz": 60
 
+# Read-only, for the compliance report dashboard (regulatory-report-dashboard.yaml). Added 2026-12-26. Names and scales come from the
+# Modbus PDF and lxp-firmware (18kPV); compare them with EG4's USA Compliance Report before trusting them. HR 183 is ms per the PDF.
+sensor:
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Volt-Watt V1"
+    id: VoltWattV1
+    register_type: holding
+    address: 181
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "V"
+    device_class: voltage
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Volt-Watt V2"
+    id: VoltWattV2
+    register_type: holding
+    address: 182
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "V"
+    device_class: voltage
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Volt-Watt Response Time (Raw)"
+    id: VoltWattResponseTime
+    register_type: holding
+    address: 183
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Volt-Watt P2"
+    id: VoltWattP2
+    register_type: holding
+    address: 184
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Q(V) Reference Voltage"
+    id: QVReferenceVoltage
+    register_type: holding
+    address: 185
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "V"
+    device_class: voltage
+    filters:
+      - multiply: 0.1
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Q(V) Reference Adjustment Time"
+    id: QVReferenceTime
+    register_type: holding
+    address: 186
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "s"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Reactive Power Q(V) curve Q3"
+    id: Q3PercentForQV
+    register_type: holding
+    address: 187
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Reactive Power Q(V) curve Q4"
+    id: Q4PercentForQV
+    register_type: holding
+    address: 188
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "P-Q Curve P1"
+    id: PQCurveP1
+    register_type: holding
+    address: 189
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "P-Q Curve P2"
+    id: PQCurveP2
+    register_type: holding
+    address: 190
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "P-Q Curve P3"
+    id: PQCurveP3
+    register_type: holding
+    address: 191
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
 number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -109,6 +263,9 @@ number:
     lambda: "return x * 0.1;"
     write_lambda: "return x * 10.0;" 
    
+  # Grid frequency limits: HR 27, 28, 42, 43, 46, 47, 50 and 51. Writing them from HA works on the FlexBOSS21 (FAAB-2727): on
+  # 2026-12-26 all eight were set back from 45/65 Hz, and EG4's compliance report then read the new values from the inverter.
+  # Micro Grid Enable (flexboss21.yaml) probably overwrites all eight.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit Low"
@@ -519,6 +676,7 @@ number:
     name: "Reactive Power Max Q(V) curve"
     # Q1 of the Q(V) (Volt-VAR) curve: the most reactive power, used when the grid voltage is very low (point V = HR 56). In % of
     # rated power. The curve should only apply when ReactivePowerCMDType (HR 59) is 6, QV Curve (tested on the XR 60 only).
+    # On the inverter 2026-12-26: 44 %, but HR 59 is 0 (Unit Power Factor), so the curve should be off.
     # FAAB-2727 accepts 0-80, default 30 (emulated, 2026-12-26). Probably "Voltage-Reactive Power Mode Q1(%)" in the USA report.
     id: MaxQPercentForQV
     address: 54
@@ -728,6 +886,7 @@ number:
 
   # HR 115 is in 0.001 Hz on FAAB-2727, not 0.01 Hz (emulated: default 50250 = 50.25 Hz, and 5025 is refused). It showed about
   # 604 Hz before this was fixed on 2026-12-26. Must stay above 50 Hz and below the end point (HR 124), which is still in 0.01 Hz.
+  # Read on the inverter 2026-12-26: 60.04 Hz start, 63.04 Hz end, so the scale fits.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Start Point"
@@ -773,7 +932,7 @@ number:
     internal: ${regulatoryRegistersInternal}    
 
   # HR 134 is in 0.001 Hz on FAAB-2727, not 0.01 Hz (emulated: accepts 0-60000). Fixed 2026-12-26. The end point (HR 135) is still
-  # in 0.01 Hz and must not be above this one.
+  # in 0.01 Hz and must not be above this one. Read on the inverter 2026-12-26: 59.96 Hz start, 56.96 Hz end, so the scale fits.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Underfrequency Load Reduction Start Point"
@@ -901,7 +1060,7 @@ switch:
   # Turning this off REMOVES the limit (100 %); it doesn't turn off the power. CAREFUL: turning it on applies HR 60 at once,
   # and 0 there means a 0 % limit. Check HR 60 first. From FAAB-2727 firmware code run in emulation, 2026-12-26: off = 100 % sent to the DSP whatever HR 60
   # says, on = HR 60. What the limit covers (export, off-grid loads, charging) isn't known. Not tested on the inverter.
-  # The firmware default is on with HR 60 at 100, but ours was off (2026-12-26). Changing the grid standard can change this bit.
+  # The firmware default is on with HR 60 at 100. Ours was off with HR 60 at 100 (2026-12-26), so no limit either way. Changing the grid standard can change this bit.
   # It has nothing to do with HR 143, although the Modbus PDF gives both registers the same name.
   - platform: template
     name: "Act Power CMD Enable"

@@ -3293,7 +3293,8 @@ text_sensor:
   #              3 failed. The inverter retries, so "failed" can be temporary. The last result stays until it reboots.
   #   bit 2      a generator run stage, not identified exactly
   #   bit 3      the inverter is asking for the generator to run
-  #   bit 4      a hardware pin read once at boot, normally on, so the register normally reads 0x0010 (16)
+  #   bit 4      a hardware pin read once at boot. On in the emulator (0x0010), but off on our inverter: the register read 0
+  #              on 2026-12-26
   #   bits 8-15  fan-stuck flags, see "Fan Stuck" (binary_sensor)
   # Until 2026-12-26 this compared the whole register, so the other bits hid the update state.
   - platform: modbus_controller
@@ -5688,6 +5689,9 @@ switch:
 
   #This is a setting on the old EG4 settings page, this allows the inverter to use the Grid port as a generator port.
   #Appears to be use-able in concert with the Dry Ports/buzzer, but it's too cold right now to see if those work.
+  # CAREFUL: turning this on probably opens all eight grid frequency limits (HR 27, 28, 42, 43, 46, 47, 50, 51) to 45/65 Hz, and
+  # turning it off probably doesn't restore them (lxp-firmware: 18kPV, XR 60 and GridBOSS traces, not checked on FAAB-2727). Ours
+  # were found at 45/65 with this off (2026-12-26), cause not proven. Note the limits in FB21RegulatoryRegisters.yaml first.
   - platform: template
     name: "Micro Grid Enable"
     id: FuncEn1_ubMicroGridEn
