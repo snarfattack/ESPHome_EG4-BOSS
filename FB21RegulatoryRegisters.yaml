@@ -30,8 +30,8 @@ substitutions:
   # This is the IEEE 1547-2018 default ("base") profile, Category III, on a 240 V FlexBOSS21. The trip, enter service and frequency
   # droop values were checked against MISO's and Unitil's comparison tables on 2026-12-27. The rest is what region code 0
   # (UL1741 & IEEE1547) loads, from FAAB-2727 in emulation. regulatory-report-dashboard.yaml has its own copy.
-  # Left out: Low Voltage Ride-through (HR 21 bit 3). The standard requires ride-through, but region code 0 leaves this switch off and
-  # it isn't known whether the inverter needs it for that. Ask EG4.
+  # Left out: Low Voltage Ride-through (HR 21 bit 3). It doesn't change the trip times. On = below 120 V or above 264 V the inverter stays
+  # connected but holds its output back (emulated), as Category III asks. No US region turns it on, and the certified category isn't known.
   regulatoryTargets: |-
     // Region (HR 203 and 205)
     num("Region code", id(GridRegionCode), 0);
@@ -91,7 +91,7 @@ substitutions:
     num("P-Q P1", id(PQCurveP1), 0);
     num("P-Q P2", id(PQCurveP2), 50);
     num("P-Q P3", id(PQCurveP3), 100);
-    // Active power (HR 60, 97, 115, 124, 134-136, 181-184, 193). HR 97: region code 0 loads 300, probably mains cycles = 5 s.
+    // Active power (HR 60, 97, 115, 124, 134-136, 181-184, 193). HR 97: 300 is what region code 0 loads, about 2.3 s.
     bit("Volt-Watt", id(uFuncEn2_RawValue), 4, false);
     num("Volt-Watt V1", id(VoltWattV1), 254.4);
     num("Volt-Watt V2", id(VoltWattV2), 264);
@@ -107,9 +107,11 @@ substitutions:
     num("Over-freq ratio", id(UVFDerateRatio), 20);
     num("Under-freq ratio", id(UVFIncreaseRatio), 20);
     // Switches (HR 21 and HR 110)
-    // On: the standard requires frequency droop and doesn't allow turning it off. But region code 0 leaves this switch OFF. Ask EG4.
+    // On: the standard requires frequency droop and doesn't allow turning it off. But region code 0 leaves this switch OFF. Off = no
+    // response to frequency at all, up to the 61.2 Hz trip (FAAB-2727 and its DSP in emulation).
     bit("Over-freq reduction", id(FuncEn_RawValue), 1, true);
     bit("Anti-islanding", id(FuncEn_RawValue), 4, true);
+    bit("Soft start", id(FuncEn_RawValue), 6, true);
     bit("Micro grid", id(FuncEn1_RawValue), 2, false);
   regulatoryLockCheck: 'if (!id(AllowRegulatoryChanges).state) { ESP_LOGW("regulatory", "Not written: Allow Regulatory Changes is off"); return {}; }'
 
@@ -129,6 +131,40 @@ script:
       - switch.turn_off: AllowRegulatoryChanges
 
 select:
+  # HR 203, the grid region. CHANGING IT RESTARTS THE INVERTER and replaces the grid limits, trip times and curves with the new region's own
+  # (FAAB-2727 in emulation, not tested on the inverter). Off grid, the restart can cut power to the house. Write your settings down first,
+  # and compare all of them afterward: going back to the old region doesn't bring back values you had changed.
+  # Choosing the region that's already active does nothing here, because writing it again would only restart the inverter.
+  # Only the codes a US unit accepts. 10 is also accepted, but its name isn't known, so it isn't offered. A control since 2026-12-28.
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    name: "Grid Region (WILL RESTART INVERTER)"  # Home Assistant's device page has no room for notes, so the warning is here
+    device_id: grid_settings
+    id: GridRegion
+    icon: mdi:map-marker-check
+    address: 203
+    value_type: U_WORD
+    internal: ${regulatoryRegistersInternal}
+    optionsmap:
+      "UL1741 & IEEE1547": 0
+      "HECO (Hawaii)": 1
+      "California Rule 21": 2
+      "LUMA (Puerto Rico)": 5
+      "KIUC (Kauai)": 6
+      "New England": 7
+    write_lambda: |-
+      ${regulatoryLockCheck}
+      if (!id(GridRegionCode).has_state() || std::isnan(id(GridRegionCode).state)) {
+        ESP_LOGW("regulatory", "Grid Region not written: the current region hasn't been read yet");
+        return {};
+      }
+      if ((int) id(GridRegionCode).state == value) {
+        ESP_LOGI("regulatory", "Grid Region not written: that region is already active");
+        return {};
+      }
+      ESP_LOGW("regulatory", "Changing the grid region from %d to %d. The inverter will restart", (int) id(GridRegionCode).state, (int) value);
+      return value;
+
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "ReactivePowerCMDType"
@@ -359,8 +395,8 @@ sensor:
     internal: ${regulatoryRegistersInternal}
     unit_of_measurement: "%"
 
-  # HR 203 (grid region) and HR 205 (grid type), shown as text below. READ ONLY ON PURPOSE: writing either one restarts the inverter,
-  # even with the same value, and changing HR 203 reloads all the grid limits (FAAB-2727 in emulation).
+  # HR 203 for the alert ("Grid Region" above is the control), and HR 205 (grid type), shown as text below. HR 205 is READ ONLY ON
+  # PURPOSE: writing it restarts the inverter and reloads the grid limits (FAAB-2727 in emulation).
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     reuse_previous_range: true
@@ -373,20 +409,6 @@ sensor:
     entity_category: diagnostic
     accuracy_decimals: 0
     internal: true
-    on_value:
-      - text_sensor.template.publish:
-          id: GridRegion
-          state: !lambda |-
-            // Codes a US unit accepts on FAAB-2727. Names from the inverter's screen and EG4's site.
-            switch ((int) x) {
-              case 0: return std::string("UL1741 & IEEE1547");
-              case 1: return std::string("HECO (Hawaii)");
-              case 2: return std::string("California Rule 21");
-              case 5: return std::string("LUMA (Puerto Rico)");
-              case 6: return std::string("KIUC (Kauai)");
-              case 7: return std::string("New England");
-              default: return "Other (code " + std::to_string((int) x) + ")";
-            }
 
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -416,14 +438,6 @@ sensor:
 
 # The compliance alert. It compares every value in regulatoryTargets (top of this file) with the inverter's settings. Read only.
 text_sensor:
-  - platform: template
-    name: "Grid Region"
-    device_id: grid_settings
-    id: GridRegion
-    icon: mdi:map-marker-check
-    entity_category: diagnostic
-    internal: ${regulatoryRegistersInternal}
-
   - platform: template
     name: "Grid Type"
     device_id: grid_settings
@@ -1216,8 +1230,9 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 1
 
-  # HR 97 is a raw number, NOT seconds. The USA region loads 300 (FAAB-2727 in emulation). That's probably mains cycles, so 5 s at 60 Hz,
-  # the IEEE 1547-2018 default droop response. The unit isn't confirmed. It was 0-10 "s" until 2026-12-27, so 300 couldn't be entered.
+  # HR 97 is a raw number, NOT seconds: it smooths the frequency droop response. 0 = almost none, 300 = about 2.3 s to 90 % at 60 Hz,
+  # 650 = about 5 s, the IEEE 1547-2018 default (FAAB-2727's DSP in emulation). The USA region loads 300, so that's the target here.
+  # It was 0-10 "s" until 2026-12-27, so 300 couldn't be entered.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Delay"
@@ -1441,6 +1456,40 @@ switch:
                 id: rmw_FuncEn_RawValue
                 set_bits: 0
                 clear_bits: 0x0010
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
+
+  # HR 21 bit 6: ramps the power up after connecting to the grid, at the rate in HR 63 ("Power Ramp Rate"). HR 63 = 1000 raw takes about
+  # 50 s from zero to full (read from FAAB-2727's DSP code, not tested). The USA region has this on. Moved from flexboss21.yaml on 2026-12-28.
+  - platform: template
+    name: "On Grid Power Soft Start Enable"
+    device_id: grid_settings
+    id: FuncEn_GridOnPowerSSEn
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(FuncEn_RawValue).has_state()) return {};
+      return (((int) id(FuncEn_RawValue).state) & 0x0040) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0x0040
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_FuncEn_RawValue
+                set_bits: 0
+                clear_bits: 0x0040
           else:
             - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 

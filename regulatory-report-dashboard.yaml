@@ -44,13 +44,14 @@ cards:
       {#- Each row: label, entity id or a value from above, filed value, unit -#}
       {%- set report = [
         ['Grid region', [
-          ['Grid region', s ~ 'grid_region', '=UL1741 & IEEE1547', ''],
+          ['Grid region', 'select.' ~ device ~ '_grid_region_will_restart_inverter', '=UL1741 & IEEE1547', ''],
           ['Grid type', s ~ 'grid_type', '=240V, 120V split phase', ''],
           ['Nominal voltage', 'select.' ~ device ~ '_off_grid_output_voltage_setting', '=240V', ''],
           ['Nominal frequency', 'select.' ~ device ~ '_off_grid_output_frequency_setting', '=60Hz', ''],
         ]],
         ['Connection and reconnection', [
           ['Ramp rate', n ~ 'power_ramp_rate', 100, '%'],
+          ['Ramp after connecting (Soft Start)', w ~ 'on_grid_power_soft_start_enable', true, ''],
           ['Applicable voltage low', c ~ 'voltage_limit_low', 220, 'V'],
           ['Applicable voltage high', c ~ 'voltage_limit_high', 252, 'V'],
           ['Applicable frequency low', c ~ 'frequency_limit_low', 59.5, 'Hz'],
@@ -176,11 +177,13 @@ cards:
       {% endif %}
 
       {{ t.ok }} match, {{ t.bad }} differ, {{ t.missing }} not read.
+
+      **⚠️ Changing the Grid Region WILL RESTART the inverter** and replace its grid limits, trip times and curves. Off grid, that can cut power to the house.
       {{ t.out }}
 
       Targets are the IEEE 1547-2018 default (base) profile, Category III, as region UL1741 & IEEE1547 loads it.
 
-      \* Not checked: the standard requires ride-through, but it isn't known whether the inverter needs this switch for it.
+      \* Not checked: this switch doesn't change the trip times. It holds output back in a deep sag or swell, and whether it must be on isn't known.
 
       In EG4's report but without a row here: Permit service (no register known), and four P-Q curve values. That curve is only used in P-Q Mode.
       Its Q1, Q2 and Q3 are probably the Q1, Q2 and Q3 rows above (same registers), and its AC Charge Power is probably the AC charge power limit.

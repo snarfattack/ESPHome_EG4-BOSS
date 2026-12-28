@@ -3917,9 +3917,6 @@ number:
           id: FuncEn_NeutralDetectEn
           state: !lambda 'return (bool)((int)x & (1 << 5));'      
       - switch.template.publish:
-          id: FuncEn_GridOnPowerSSEn
-          state: !lambda 'return (bool)((int)x & (1 << 6));'      
-      - switch.template.publish:
           id: FuncEn_ACChargeEn
           state: !lambda 'return (bool)((int)x & (1 << 7));'      
       - switch.template.publish:
@@ -5537,7 +5534,7 @@ number:
           state: !lambda 'return (bool)((int)x & (1 << 15));'   
 # Five regulatory switches moved to FB21RegulatoryRegisters.yaml on 2026-12-26: Overfrequency Load Reduction Enable, Low Voltage
 # Ride-through Enable, Anti Islanding Enable (HR 21), Volt Watt Enabled and Act Power CMD Enable (HR 179).
-# Triptime Unit (HR 179 bit 5) followed on 2026-12-27.
+# Triptime Unit (HR 179 bit 5) followed on 2026-12-27, On Grid Power Soft Start Enable (HR 21 bit 6) on 2026-12-28.
 switch:
   # restore_mode: DISABLED is REQUIRED on every switch here that writes to the inverter. ESPHome's default for template
   # switches (ALWAYS_OFF) runs turn_off_action at every dongle boot. On 2026-12-15 that turned off
@@ -5615,21 +5612,6 @@ switch:
           id: rmw_FuncEn_RawValue
           set_bits: 0
           clear_bits: 0x0020
-
-  - platform: template
-    name: "On Grid Power Soft Start Enable"
-    id: FuncEn_GridOnPowerSSEn
-    restore_mode: DISABLED
-    turn_on_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0x0040
-          clear_bits: 0
-    turn_off_action:
-      - script.execute:
-          id: rmw_FuncEn_RawValue
-          set_bits: 0
-          clear_bits: 0x0040
 
   - platform: template
     name: "AC Charge Mode Enable"
