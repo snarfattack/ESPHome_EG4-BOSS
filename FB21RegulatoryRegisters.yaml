@@ -7,12 +7,110 @@
 # and is always off after a restart. It can't block changes from the EG4 app or the inverter's screen.
 # Every control added here needs the same check: ${regulatoryLockCheck} in a number's or select's write_lambda, the "if" in a switch.
 #
+# "Grid Settings Not Compliant" turns on when a setting no longer matches regulatoryTargets below. For a phone notification, add this
+# automation in Home Assistant, with your own entity ids and notify action:
+#   triggers:
+#     - trigger: state
+#       entity_id: binary_sensor.YOUR_DEVICE_grid_settings_not_compliant
+#       to: "on"
+#   actions:
+#     - action: notify.mobile_app_YOUR_PHONE
+#       data:
+#         title: "Inverter grid settings changed"
+#         message: "{{ states('sensor.YOUR_DEVICE_grid_settings_differences') }}"
+#
 # Needs flexboss21.yaml in the same device config: the switches use its raw registers (HR 21, HR 179) and its scripts.
 
 substitutions:
   regulatoryRegistersInternal: true #Set this to true to keep HA from having these numbers and being able to adjust them unless absolutely necessary.
   regulatoryDeviceName: "${friendly_name} Grid Settings"
   regulatoryUnlockTime: 10min
+  # What "Grid Settings Not Compliant" compares the inverter with. NOT A RECOMMENDATION: replace it with what your power company
+  # approved, by putting your own regulatoryTargets under substitutions in your device config (the whole list).
+  # This is the IEEE 1547-2018 default ("base") profile, Category III, on a 240 V FlexBOSS21. The trip, enter service and frequency
+  # droop values were checked against MISO's and Unitil's comparison tables on 2026-12-27. The rest is what region code 0
+  # (UL1741 & IEEE1547) loads, from FAAB-2727 in emulation. regulatory-report-dashboard.yaml has its own copy.
+  # Left out: Low Voltage Ride-through (HR 21 bit 3). The standard requires ride-through, but region code 0 leaves this switch off and
+  # it isn't known whether the inverter needs it for that. Ask EG4.
+  regulatoryTargets: |-
+    // Region (HR 203 and 205)
+    num("Region code", id(GridRegionCode), 0);
+    num("Grid type code", id(GridTypeCode), 0);
+    opt("Nominal voltage", id(EPSVoltageSet), "240V");
+    opt("Nominal frequency", id(EPSFreqSet), "60Hz");
+    // Connection (HR 23-28, 63).
+    num("Connect time", id(ConnectTime), 300);
+    num("Reconnect time", id(ReconnectTime), 300);
+    num("Connect volt low", id(GridVoltConnLow), 220);
+    num("Connect volt high", id(GridVoltConnHigh), 252);
+    num("Connect freq low", id(GridFreqConnLow), 59.5);
+    num("Connect freq high", id(GridFreqConnHigh), 60.1);
+    num("Ramp rate", id(PowerSoftStartSlope), 100);
+    // Voltage and frequency trips (HR 29-53)
+    num("Volt1 low", id(GridVoltLimit1Low), 211.2);
+    num("Volt1 high", id(GridVoltLimit1High), 264);
+    num("Volt1 low time", id(GridVoltLimit1LowTime), 21);
+    num("Volt1 high time", id(GridVoltLimit1HighTime), 13);
+    num("Volt2 low", id(GridVoltLimit2Low), 120);
+    num("Volt2 high", id(GridVoltLimit2High), 288);
+    num("Volt2 low time", id(GridVoltLimit2LowTime), 2);
+    num("Volt2 high time", id(GridVoltLimit2HighTime), 0.16);
+    num("Volt3 low", id(GridVoltLimit3Low), 120);
+    num("Volt3 high", id(GridVoltLimit3High), 288);
+    num("Volt3 low time", id(GridVoltLimit3LowTime), 2);
+    num("Volt3 high time", id(GridVoltLimit3HighTime), 0.16);
+    num("Volt average high", id(GridVoltMovAvgHigh), 264);
+    num("Freq1 low", id(GridFreqLimit1Low), 58.5);
+    num("Freq1 high", id(GridFreqLimit1High), 61.2);
+    num("Freq1 low time", id(GridFreqLimit1LowTime), 300);
+    num("Freq1 high time", id(GridFreqLimit1HighTime), 300);
+    num("Freq2 low", id(GridFreqLimit2Low), 56.5);
+    num("Freq2 high", id(GridFreqLimit2High), 62);
+    num("Freq2 low time", id(GridFreqLimit2LowTime), 0.16);
+    num("Freq2 high time", id(GridFreqLimit2HighTime), 0.16);
+    num("Freq3 low", id(GridFreqLimit3Low), 56.5);
+    num("Freq3 high", id(GridFreqLimit3High), 62);
+    num("Freq3 low time", id(GridFreqLimit3LowTime), 0.16);
+    num("Freq3 high time", id(GridFreqLimit3HighTime), 0.16);
+    bit("Trip time unit x10", id(uFuncEn2_RawValue), 5, false);
+    // Reactive power (HR 54-62, 96, 121, 185-191)
+    opt("Reactive mode", id(ReactivePowerCMDType), "Unit Power Factor");
+    num("Reactive percent", id(ReactivePowerPercentCMD), 100);
+    num("Power factor", id(PFCMD), 1);
+    num("Q(V) V1", id(V1L), 220.8);
+    num("Q(V) V2", id(V2L), 235.2);
+    num("Q(V) V3", id(V1H), 244.8);
+    num("Q(V) V4", id(V2H), 259.2);
+    num("Q(V) Q1", id(MaxQPercentForQV), 44);
+    num("Q(V) Q2", id(Q2PercentForQV), 0);
+    num("Q(V) Q3", id(Q3PercentForQV), 0);
+    num("Q(V) Q4", id(Q4PercentForQV), 44);
+    num("Q(V) delay", id(DelayTimeForQVCurve), 5);
+    num("Vref", id(QVReferenceVoltage), 240);
+    num("Vref time", id(QVReferenceTime), 300);
+    num("P-Q P1", id(PQCurveP1), 0);
+    num("P-Q P2", id(PQCurveP2), 50);
+    num("P-Q P3", id(PQCurveP3), 100);
+    // Active power (HR 60, 97, 115, 124, 134-136, 181-184, 193). HR 97: region code 0 loads 300, probably mains cycles = 5 s.
+    bit("Volt-Watt", id(uFuncEn2_RawValue), 4, false);
+    num("Volt-Watt V1", id(VoltWattV1), 254.4);
+    num("Volt-Watt V2", id(VoltWattV2), 264);
+    num("Volt-Watt P2", id(VoltWattP2), 20);
+    num("Volt-Watt time", id(VoltWattResponseTime), 10);
+    bit("Limit active power", id(uFuncEn2_RawValue), 6, true);
+    num("Active power", id(ActivePowerPercentCMD), 100);
+    num("Over-freq start", id(OVFDerateStartPoint), 60.036);
+    num("Over-freq end", id(OVFDerateEndPoint), 63.04);
+    num("Under-freq start", id(UVFDerateStartPoint), 59.964);
+    num("Freq droop delay", id(DelayTimeForOverFDerate), 300);
+    num("Under-freq end", id(UVFDerateEndPoint), 56.96);
+    num("Over-freq ratio", id(UVFDerateRatio), 20);
+    num("Under-freq ratio", id(UVFIncreaseRatio), 20);
+    // Switches (HR 21 and HR 110)
+    // On: the standard requires frequency droop and doesn't allow turning it off. But region code 0 leaves this switch OFF. Ask EG4.
+    bit("Over-freq reduction", id(FuncEn_RawValue), 1, true);
+    bit("Anti-islanding", id(FuncEn_RawValue), 4, true);
+    bit("Micro grid", id(FuncEn1_RawValue), 2, false);
   regulatoryLockCheck: 'if (!id(AllowRegulatoryChanges).state) { ESP_LOGW("regulatory", "Not written: Allow Regulatory Changes is off"); return {}; }'
 
 esphome:
@@ -246,6 +344,158 @@ sensor:
     internal: ${regulatoryRegistersInternal}
     unit_of_measurement: "%"
 
+  # HR 193 is the under-frequency partner of HR 136 (lxp-firmware: % of rated power per 0.6 Hz, 20 = 5 % droop).
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Underfrequency Increase Ratio"
+    device_id: grid_settings
+    id: UVFIncreaseRatio
+    register_type: holding
+    address: 193
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: ${regulatoryRegistersInternal}
+    unit_of_measurement: "%"
+
+  # HR 203 (grid region) and HR 205 (grid type), shown as text below. READ ONLY ON PURPOSE: writing either one restarts the inverter,
+  # even with the same value, and changing HR 203 reloads all the grid limits (FAAB-2727 in emulation).
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Region Code"
+    device_id: grid_settings
+    id: GridRegionCode
+    register_type: holding
+    address: 203
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: true
+    on_value:
+      - text_sensor.template.publish:
+          id: GridRegion
+          state: !lambda |-
+            // Codes a US unit accepts on FAAB-2727. Names from the inverter's screen and EG4's site.
+            switch ((int) x) {
+              case 0: return std::string("UL1741 & IEEE1547");
+              case 1: return std::string("HECO (Hawaii)");
+              case 2: return std::string("California Rule 21");
+              case 5: return std::string("LUMA (Puerto Rico)");
+              case 6: return std::string("KIUC (Kauai)");
+              case 7: return std::string("New England");
+              default: return "Other (code " + std::to_string((int) x) + ")";
+            }
+
+  - platform: modbus_controller
+    modbus_controller_id: inv_hold
+    reuse_previous_range: true
+    name: "Grid Type Code"
+    device_id: grid_settings
+    id: GridTypeCode
+    register_type: holding
+    address: 205
+    value_type: U_WORD
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    internal: true
+    on_value:
+      - text_sensor.template.publish:
+          id: GridType
+          state: !lambda |-
+            switch ((int) x) {
+              case 0: return std::string("240V, 120V split phase");
+              case 1: return std::string("208V, 120V");
+              case 2: return std::string("240V");
+              case 3: return std::string("230V");
+              case 4: return std::string("200V, 100V");
+              case 5: return std::string("220V, 127V");
+              default: return "Other (code " + std::to_string((int) x) + ")";
+            }
+
+# The compliance alert. It compares every value in regulatoryTargets (top of this file) with the inverter's settings. Read only.
+text_sensor:
+  - platform: template
+    name: "Grid Region"
+    device_id: grid_settings
+    id: GridRegion
+    icon: mdi:map-marker-check
+    entity_category: diagnostic
+    internal: ${regulatoryRegistersInternal}
+
+  - platform: template
+    name: "Grid Type"
+    device_id: grid_settings
+    id: GridType
+    icon: mdi:transmission-tower
+    entity_category: diagnostic
+    internal: ${regulatoryRegistersInternal}
+
+  - platform: template
+    name: "Grid Settings Differences"
+    device_id: grid_settings
+    id: GridSettingsDifferences
+    icon: mdi:clipboard-check-outline
+    entity_category: diagnostic
+    internal: ${regulatoryRegistersInternal}
+    update_interval: 30s
+    lambda: |-
+      int checked = 0, unread = 0, bad = 0, hidden = 0;
+      std::string list;
+      auto result = [&](const char *name, bool read, bool same, const std::string &now, const std::string &want) {
+        checked++;
+        if (!read) { unread++; return; }
+        if (same) return;
+        bad++;
+        std::string item = std::string(name) + " " + now + " (want " + want + ")";
+        // Home Assistant refuses a state over 255 characters
+        if (hidden == 0 && list.size() + item.size() < 200) { list += (list.empty() ? "" : ", ") + item; } else { hidden++; }
+      };
+      auto text = [](float v) {
+        char b[24];
+        snprintf(b, sizeof(b), "%.3f", v);
+        std::string s(b);
+        s.erase(s.find_last_not_of('0') + 1);
+        if (!s.empty() && s.back() == '.') s.pop_back();
+        return s;
+      };
+      auto num = [&](const char *name, auto *e, float want) {
+        bool read = e->has_state() && !std::isnan(e->state);
+        result(name, read, read && fabsf(e->state - want) < 0.0006f, read ? text(e->state) : "", text(want));
+      };
+      auto bit = [&](const char *name, auto *e, int b, bool want) {
+        bool read = e->has_state() && !std::isnan(e->state);
+        bool on = read && ((((int) e->state) >> b) & 1);
+        result(name, read, on == want, on ? "on" : "off", want ? "on" : "off");
+      };
+      auto opt = [&](const char *name, auto *e, const char *want) {
+        std::string now = e->has_state() ? e->current_option().str() : "";
+        result(name, e->has_state(), now == want, now, want);
+      };
+      ${regulatoryTargets}
+      // A difference counts at once. "All match" needs every value to have been read.
+      if (bad > 0) {
+        id(GridSettingsProblem).publish_state(true);
+        if (hidden > 0) list += ", and " + std::to_string(hidden) + " more";
+        return std::to_string(bad) + " differ: " + list;
+      }
+      if (unread > 0) return "Waiting for " + std::to_string(unread) + " of " + std::to_string(checked) + " values";
+      id(GridSettingsProblem).publish_state(false);
+      return "All " + std::to_string(checked) + " match";
+
+binary_sensor:
+  # On = a grid setting no longer matches regulatoryTargets. "Grid Settings Differences" says which. It waits 90 seconds, so one bad
+  # reading can't trigger it. It only watches the inverter; the GridBOSS has its own grid limits.
+  - platform: template
+    name: "Grid Settings Not Compliant"
+    device_id: grid_settings
+    id: GridSettingsProblem
+    device_class: problem
+    internal: ${regulatoryRegistersInternal}
+    filters:
+      - delayed_on: 90s
+
 number:
   - platform: modbus_controller
     modbus_controller_id: inv_hold
@@ -311,7 +561,9 @@ number:
    
   # Grid frequency limits: HR 27, 28, 42, 43, 46, 47, 50 and 51. Writing them from HA works on the FlexBOSS21 (FAAB-2727): on
   # 2026-12-26 all eight were set back from 45/65 Hz, and EG4's compliance report then read the new values from the inverter.
-  # Micro Grid Enable (flexboss21.yaml) probably overwrites all eight.
+  # CHECK THESE AFTER EVERY GENERATOR RUN. Two things open all eight to 45/65 Hz and never restore them (FAAB-2727, not seen on the
+  # inverter): a generator starting behind a GridBOSS, which also sets HR 67 to 100 (read from the code), and Micro Grid Enable
+  # in flexboss21.yaml (emulated).
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Grid Connection Allowed Frequency Limit Low"
@@ -964,6 +1216,8 @@ number:
     internal: ${regulatoryRegistersInternal}
     step: 1
 
+  # HR 97 is a raw number, NOT seconds. The USA region loads 300 (FAAB-2727 in emulation). That's probably mains cycles, so 5 s at 60 Hz,
+  # the IEEE 1547-2018 default droop response. The unit isn't confirmed. It was 0-10 "s" until 2026-12-27, so 300 couldn't be entered.
   - platform: modbus_controller
     modbus_controller_id: inv_hold
     name: "Overfrequency Load Reduction Delay"
@@ -972,10 +1226,8 @@ number:
     address: 97
     write_lambda: "${regulatoryLockCheck} return x;"
     register_type: holding
-    unit_of_measurement: "s"
-    device_class: duration
     min_value: 0
-    max_value: 10
+    max_value: 1000
     internal: ${regulatoryRegistersInternal}
     step: 1
 
@@ -1222,6 +1474,43 @@ switch:
                 id: rmw_uFuncEn2_RawValue
                 set_bits: 0
                 clear_bits: 0x0010
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
+
+  # HR 179 bit 5: the unit of the grid trip times in HR 31-53. Off = 0.01 s per count (the default), on = 0.1 s.
+  # CAREFUL: turning it on makes every trip time ten times longer, so the inverter disconnects later on a grid fault. The trip
+  # time entities in this file always assume 0.01 s, so they would then show a tenth of the real time. Leave it off.
+  # From lxp-firmware's traces of the GridBOSS, 18kPV and XR 60, and EG4's portal script (FUNC_TRIP_TIME_UNIT).
+  # NOT VERIFIED on the FlexBOSS21. Moved here from flexboss21.yaml on 2026-12-27.
+  - platform: template
+    name: "Triptime Unit"
+    device_id: grid_settings
+    id: uFuncEn2_TriptimeUnit
+    restore_mode: DISABLED
+    lambda: |-
+      if (!id(uFuncEn2_RawValue).has_state()) return {};
+      return (((int) id(uFuncEn2_RawValue).state) & 0x0020) != 0;
+    internal: ${regulatoryRegistersInternal}
+    turn_on_action:
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0x0020
+                clear_bits: 0
+          else:
+            - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
+    turn_off_action:
+      - if:
+          condition:
+            switch.is_on: AllowRegulatoryChanges
+          then:
+            - script.execute:
+                id: rmw_uFuncEn2_RawValue
+                set_bits: 0
+                clear_bits: 0x0020
           else:
             - logger.log: {level: WARN, tag: regulatory, format: "Not written: Allow Regulatory Changes is off"}
 

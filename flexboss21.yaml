@@ -4017,6 +4017,7 @@ number:
     unit_of_measurement: "%"
     min_value: 0
     max_value: 101  # on purpose: the portal stops at 100, but EG4 documents 101 to force battery re-balancing
+    # A generator starting behind a GridBOSS sets this to 100, and nothing puts it back (read from the FAAB-2727 code, not seen here).
     step: 1  
 
   # --- AC Charge Times ---
@@ -5509,9 +5510,6 @@ number:
           id: uFuncEn2_PVSellFirst
           state: !lambda 'return (bool)((int)x & (1 << 3));'   
       - switch.template.publish:
-          id: uFuncEn2_TriptimeUnit
-          state: !lambda 'return (bool)((int)x & (1 << 5));'   
-      - switch.template.publish:
           id: uFuncEn2_ubGridPeakShaving
           state: !lambda 'return (bool)((int)x & (1 << 7));'   
       - switch.template.publish:
@@ -5539,6 +5537,7 @@ number:
           state: !lambda 'return (bool)((int)x & (1 << 15));'   
 # Five regulatory switches moved to FB21RegulatoryRegisters.yaml on 2026-12-26: Overfrequency Load Reduction Enable, Low Voltage
 # Ride-through Enable, Anti Islanding Enable (HR 21), Volt Watt Enabled and Act Power CMD Enable (HR 179).
+# Triptime Unit (HR 179 bit 5) followed on 2026-12-27.
 switch:
   # restore_mode: DISABLED is REQUIRED on every switch here that writes to the inverter. ESPHome's default for template
   # switches (ALWAYS_OFF) runs turn_off_action at every dongle boot. On 2026-12-15 that turned off
@@ -5814,9 +5813,9 @@ switch:
 
   #This is a setting on the old EG4 settings page, this allows the inverter to use the Grid port as a generator port.
   #Appears to be use-able in concert with the Dry Ports/buzzer, but it's too cold right now to see if those work.
-  # CAREFUL: turning this on probably opens all eight grid frequency limits (HR 27, 28, 42, 43, 46, 47, 50, 51) to 45/65 Hz, and
-  # turning it off probably doesn't restore them (lxp-firmware: 18kPV, XR 60 and GridBOSS traces, not checked on FAAB-2727). Ours
-  # were found at 45/65 with this off (2026-12-26), cause not proven. Note the limits in FB21RegulatoryRegisters.yaml first.
+  # CAREFUL: turning this on opens all eight grid frequency limits (HR 27, 28, 42, 43, 46, 47, 50, 51) to 45/65 Hz, and turning it
+  # off doesn't restore them (FAAB-2727 in emulation, not tested on the inverter). Ours were found at 45/65 with this off
+  # (2026-12-26). A generator run may have done that, see FB21RegulatoryRegisters.yaml. Note the limits there first.
   - platform: template
     name: "Micro Grid Enable"
     id: FuncEn1_ubMicroGridEn
@@ -6060,23 +6059,6 @@ switch:
           id: rmw_uFuncEn2_RawValue
           set_bits: 0
           clear_bits: 0x0008
-
-  #Not sure what this value is I don't see it exposed by EG4.
-  - platform: template
-    name: "Triptime Unit"
-    id: uFuncEn2_TriptimeUnit
-    restore_mode: DISABLED
-    internal: true
-    turn_on_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0x0020
-          clear_bits: 0
-    turn_off_action:
-      - script.execute:
-          id: rmw_uFuncEn2_RawValue
-          set_bits: 0
-          clear_bits: 0x0020
 
   - platform: template
     name: "Grid Peak Shaving Mode"
